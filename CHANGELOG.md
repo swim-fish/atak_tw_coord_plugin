@@ -7,6 +7,8 @@ follows Semantic Versioning. Per-feature design records live under
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-10 — Per-location coordinate rows
+
 ### Added
 
 - Per-location coordinate-row switches in TW Coordinates settings: "Show

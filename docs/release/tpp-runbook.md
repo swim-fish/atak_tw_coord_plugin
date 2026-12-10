@@ -46,7 +46,10 @@ python scripts/stage-tpp-release.py <TPP_BUNDLE> `
   --source-zip build/atak_tw_coord_plugin-source-tpp-v<VERSION>.zip
 ```
 
-The default destination is `dist/release-v<VERSION>/`. The staging script
+The default destination is `dist/release-v<VERSION>/`. Current TPP bundles
+ship a CycloneDX SBOM (`bom.json`, staged as `sbom-v<VERSION>.cdx.json`) instead
+of the OWASP Dependency-Check report; the script keeps
+`dependency-check-v<VERSION>.html` only when an older bundle still contains it. The staging script
 refuses a non-empty destination, missing or mismatched source provenance, or an
 unexpected signer. It emits `provenance-v<VERSION>.json` with the source commit,
 source-archive SHA-256, APK SHA-256, and signer fingerprint. Keep raw TPP

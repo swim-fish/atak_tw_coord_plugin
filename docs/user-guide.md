@@ -1,6 +1,6 @@
 # TW Coordinates Plugin — User Guide
 
-**Version:** v1.5.1
+**Version:** v1.6.0
 
 **Language:** English · [Taiwan Traditional Chinese](user-guide_zh.md)
 

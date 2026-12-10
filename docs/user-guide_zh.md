@@ -1,6 +1,6 @@
 # TW Coordinates Plugin — 使用手冊
 
-**對應版本：** v1.5.1
+**對應版本：** v1.6.0
 
 **語言：** [English](user-guide.md) · 正體中文
 

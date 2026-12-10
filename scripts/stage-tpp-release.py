@@ -24,7 +24,8 @@ What it produces in dist/release-v<VERSION>/ (6 assets):
     ATAK-Plugin-<PUBLIC_NAME>-v<VERSION>-ATAK-<ATAK_DISPLAY>.apk   (from *-unsigned.apk)
     mapping-v<VERSION>.txt                                          (from civRelease-app-mapping.txt)
     security-scan-v<VERSION>.pdf                                    (from fortify_scan_results.pdf)
-    dependency-check-v<VERSION>.html                               (from dependency-check-report.html)
+    sbom-v<VERSION>.cdx.json                                       (from bom.json, CycloneDX SBOM)
+    dependency-check-v<VERSION>.html                               (optional; older TPP bundles only)
     source-archive-v<VERSION>.zip                                  (from build/<repo>-source-tpp-v<VERSION>.zip, if present)
     provenance-v<VERSION>.json                                     (source/APK/signer SHA provenance)
 
@@ -68,6 +69,14 @@ ESSENTIAL = [
     ("fortify-pdf",
      lambda b: b == "fortify_scan_results.pdf",
      "security-scan-v{ver}.pdf"),
+    ("sbom",
+     lambda b: b == "bom.json",
+     "sbom-v{ver}.cdx.json"),
+]
+
+# Kept when present. TPP stopped shipping the OWASP Dependency-Check report in
+# late 2026 and ships a CycloneDX SBOM (bom.json / bom.xml) instead.
+OPTIONAL = [
     ("dep-check",
      lambda b: b == "dependency-check-report.html",
      "dependency-check-v{ver}.html"),
@@ -82,6 +91,7 @@ KNOWN_NONESSENTIAL = (
     "fortify_scan.txt",
     "fortify_scan_FortifySupport.txt",
     "scan_results.fpr",
+    "bom.xml",
     "*.aab",
 )
 
@@ -286,6 +296,10 @@ def main() -> int:
             missing.append(label)
             continue
         plan.append((label, hit, template.format(**fmt)))
+    for label, pred, template in OPTIONAL:
+        hit = next((n for n in entries if pred(Path(n).name)), None)
+        if hit is not None:
+            plan.append((label, hit, template.format(**fmt)))
 
     if missing:
         print(f"ERROR: bundle is missing required file(s): {', '.join(missing)}")

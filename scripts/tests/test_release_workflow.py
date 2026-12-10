@@ -127,14 +127,15 @@ class StageReleaseTest(unittest.TestCase):
             source = temp_path / "source.zip"
             with zipfile.ZipFile(source, "w") as output:
                 output.writestr("root/settings.gradle", "")
-            self.tpp.add_source_provenance(source, "root", "1.4.2", head)
+            version = self.stage.read_plugin_version(ROOT)
+            self.tpp.add_source_provenance(source, "root", version, head)
 
             bundle = temp_path / "response.zip"
             entries = {
-                "ATAK-Plugin-x-1.4.2--5.5.0-civ-release-unsigned.apk": b"not an apk",
+                f"ATAK-Plugin-x-{version}--5.5.0-civ-release-unsigned.apk": b"not an apk",
                 "civRelease-app-mapping.txt": b"mapping",
                 "fortify_scan_results.pdf": b"pdf",
-                "dependency-check-report.html": b"html",
+                "bom.json": b"{}",
             }
             with zipfile.ZipFile(bundle, "w") as output:
                 for name, data in entries.items():
