@@ -212,6 +212,100 @@ public final class BatchImportCoordinatorTest {
   }
 
   /**
+   * Path-traversal regression (bare .sqlite): a dataset whose metadata.county is {@code ../imagery}
+   * must be reported FAILED and never reach activation, so the directory it names is neither moved
+   * aside nor deleted.
+   */
+  @Test
+  public void bareSqliteTraversalCountyIsRejectedAndVictimSurvives() throws Exception {
+    Path victim = seedVictimOutsideActive();
+    primary.county = "../imagery";
+    File picked = writeJunkSqlite("places-evil.sqlite");
+
+    BatchImportReport report = runBatch(picked, null);
+
+    assertThat(report.entries()).hasSize(1);
+    BatchImportReport.Entry e = report.entries().get(0);
+    assertThat(e.status()).isEqualTo(BatchImportReport.Status.FAILED);
+    assertThat(e.details()).contains("metadata.county invalid");
+    assertThat(registry.snapshot()).isEmpty();
+    assertThat(Files.exists(victim.resolve("tile.bin"))).isTrue();
+    assertNoStagingLeft(fs);
+  }
+
+  /** Path-traversal regression (per-county Replace): an absolute county is rejected too. */
+  @Test
+  public void bareSqliteAbsoluteCountyIsRejectedOnReplace() throws Exception {
+    Path victim = seedVictimOutsideActive();
+    primary.county = victim.toAbsolutePath().toString();
+    File picked = writeJunkSqlite("places-evil.sqlite");
+
+    BatchImportReport report = runBatch(picked, primary.county);
+
+    assertThat(report.entries()).hasSize(1);
+    assertThat(report.entries().get(0).status()).isEqualTo(BatchImportReport.Status.FAILED);
+    assertThat(report.entries().get(0).details()).contains("metadata.county invalid");
+    assertThat(Files.exists(victim.resolve("tile.bin"))).isTrue();
+  }
+
+  /**
+   * Path-traversal regression (ZIP): metadata.county {@code ../../imagery} or the reserved {@code
+   * _boundary} is reported FAILED, and the extractor's staging dir is still cleaned up.
+   */
+  @Test
+  public void zipTraversalAndReservedCountiesAreRejectedAndStagingCleaned() throws Exception {
+    Path victim = seedVictimOutsideActive();
+    Files.createDirectories(fs.boundaryDir());
+    Files.write(fs.boundaryDbFile(), "boundary".getBytes(StandardCharsets.UTF_8));
+    for (String evil : new String[] {"../../imagery", "../imagery", "_boundary"}) {
+      RecordingFileSystem recordingFs = new RecordingFileSystem(fs);
+      ZipExtractor recordingExtractor =
+          new ZipExtractor(recordingFs, new MessageDigestShaCalculator(), classifier);
+      BatchImportCoordinator c =
+          new BatchImportCoordinator(
+              importer, recordingExtractor, classifier, registry, primary, executor, recordingFs);
+      primary.county = evil;
+      File zip =
+          writeZip("evil-" + evil.hashCode() + ".zip", "places-taichung.sqlite", junkBytes(512));
+
+      BatchImportReport report = runBatch(c, zip, null);
+
+      assertThat(report.entries())
+          .as("county %s", evil)
+          .anyMatch(
+              e ->
+                  e.status() == BatchImportReport.Status.FAILED
+                      && e.details() != null
+                      && e.details().contains("metadata.county invalid"));
+      assertThat(report.activatedCount()).isZero();
+      assertThat(report.replacedCount()).isZero();
+      assertThat(recordingFs.deleted)
+          .as("staging dir of the rejected county must be cleaned up")
+          .anyMatch(p -> p.getFileName().toString().startsWith(".staging-"));
+      assertNoStagingLeft(fs);
+      c.close();
+    }
+    assertThat(registry.snapshot()).isEmpty();
+    assertThat(Files.exists(victim.resolve("tile.bin"))).isTrue();
+    assertThat(Files.readAllBytes(fs.boundaryDbFile()))
+        .isEqualTo("boundary".getBytes(StandardCharsets.UTF_8));
+  }
+
+  private Path seedVictimOutsideActive() throws IOException {
+    Path victim = fs.getActiveDir().getParent().resolve("imagery");
+    Files.createDirectories(victim);
+    Files.write(victim.resolve("tile.bin"), "keep".getBytes(StandardCharsets.UTF_8));
+    return victim;
+  }
+
+  private static void assertNoStagingLeft(FileSystem f) throws IOException {
+    try (java.util.stream.Stream<Path> s = Files.list(f.getActiveDir().getParent())) {
+      assertThat(s.map(p -> p.getFileName().toString()))
+          .noneMatch(n -> n.startsWith(".staging-") || n.startsWith("active-old-"));
+    }
+  }
+
+  /**
    * Feature 006 regression — a ZIP carrying {@code townships.sqlite} must land the boundary at
    * {@code active/_boundary/townships.sqlite}. Before the fix the extractor staged it but the
    * coordinator never moved it, so forward search was stuck on "import base data" forever.
