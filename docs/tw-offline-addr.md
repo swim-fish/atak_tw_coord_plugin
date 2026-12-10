@@ -211,7 +211,9 @@ ME    24.1502, 120.6701
 - **TGT**: a selected target point.
 
 Which lines show is toggled under **Settings → Tool Preferences → TW
-Coordinates**.
+Coordinates**. Each point (MAP / ME / TGT) has its own coordinate switch and
+address switch, so an address line can be shown even when that point's
+coordinate line is off. By default only the MAP coordinate line is on.
 
 <p align="center">
   <img src="images/13-tools-and-readouts.png" alt="Historical screenshot of three on-map address readouts" width="760"><br>
@@ -295,8 +297,12 @@ A row / its detail may show these fields:
 ## FAQ
 
 **Q: The readout shows only a coordinate, no address.**
-A: ① the county for that point isn't imported yet; ② that line is turned off in
-Settings. Confirm the matching county is imported first.
+A: ① the county for that point isn't imported yet; ② that point's address
+switch is off in Settings. Confirm the matching county is imported first.
+
+**Q: The readout shows an address but no coordinate.**
+A: That point's coordinate switch is off (ME and TGT are off by default). Turn
+it on in the same Settings group as the address switch.
 
 **Q: Does it need a network?**
 A: No. Every lookup completes on the device.

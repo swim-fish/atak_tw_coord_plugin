@@ -30,6 +30,7 @@ public final class TwCoordWidgetTargetDismissTest {
     set(widget, "mapAddrRow", mapAddressRow);
     set(widget, "meAddrRow", meAddressRow);
     set(widget, "targetAddrRow", targetAddressRow);
+    widget.setRowVisibility(true, true, true, true);
 
     widget.render(line("MAP", "map"), line("ME", "me"), line("TGT", "old target"));
     widget.renderAddresses(

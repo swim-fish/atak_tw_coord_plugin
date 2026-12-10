@@ -57,4 +57,25 @@ public class PreferenceStore007Test {
     prefs.setReadoutVisible(true);
     assertThat(prefs.isReadoutVisible()).isTrue();
   }
+
+  @Test
+  public void coordinateRowDefaults_mapOnMeAndTargetOff() {
+    assertThat(prefs.isCoordRowMapVisible()).isTrue();
+    assertThat(prefs.isCoordRowMeVisible()).isFalse();
+    assertThat(prefs.isCoordRowTargetVisible()).isFalse();
+  }
+
+  @Test
+  public void coordinateRowSwitchesRoundTripAndNotifyListeners() {
+    int[] calls = {0};
+    prefs.registerOnChange(snap -> calls[0]++);
+    prefs.setCoordRowMeVisible(true);
+    prefs.setCoordRowTargetVisible(true);
+    prefs.setCoordRowMapVisible(false);
+    org.robolectric.shadows.ShadowLooper.idleMainLooper();
+    assertThat(prefs.isCoordRowMeVisible()).isTrue();
+    assertThat(prefs.isCoordRowTargetVisible()).isTrue();
+    assertThat(prefs.isCoordRowMapVisible()).isFalse();
+    assertThat(calls[0]).isEqualTo(3);
+  }
 }

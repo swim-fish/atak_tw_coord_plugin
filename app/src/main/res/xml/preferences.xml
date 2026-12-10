@@ -58,18 +58,57 @@
         android:summary="@string/pref_accuracy_summary"
         android:selectable="false"/>
 
-    <!-- Feature 004 — three independent per-row Settings toggles + dataset-presence status row.
-         All toggles default to false so the upgrade is visually zero-change until opt-in. -->
+    <!-- Per-location groups: each has a coordinate-row switch and an address-row switch.
+         "Show on-map readout" above remains the master switch for every row. Coordinate rows
+         default to MAP on, ME and TGT off; address rows default to off. -->
     <PreferenceCategory
         android:layout="@layout/pref_category"
-        android:key="pref_address_header_key"
-        android:title="@string/pref_address_header"/>
+        android:key="pref_location_map_header"
+        android:title="@string/pref_location_map_header"/>
+
+    <SwitchPreference
+        android:layout="@layout/pref_item"
+        android:key="pref_coord_row_map"
+        android:title="@string/pref_coord_row_map_title"
+        android:summary="@string/pref_coord_row_map_summary"
+        android:defaultValue="true"/>
+
+    <SwitchPreference
+        android:layout="@layout/pref_item"
+        android:key="pref_address_row_map"
+        android:title="@string/pref_address_row_map_title"
+        android:summary="@string/pref_address_row_map_summary"
+        android:defaultValue="false"/>
+
+    <PreferenceCategory
+        android:layout="@layout/pref_category"
+        android:key="pref_location_me_header"
+        android:title="@string/pref_location_me_header"/>
+
+    <SwitchPreference
+        android:layout="@layout/pref_item"
+        android:key="pref_coord_row_me"
+        android:title="@string/pref_coord_row_me_title"
+        android:summary="@string/pref_coord_row_me_summary"
+        android:defaultValue="false"/>
 
     <SwitchPreference
         android:layout="@layout/pref_item"
         android:key="pref_address_row_me"
         android:title="@string/pref_address_row_me_title"
         android:summary="@string/pref_address_row_me_summary"
+        android:defaultValue="false"/>
+
+    <PreferenceCategory
+        android:layout="@layout/pref_category"
+        android:key="pref_location_target_header"
+        android:title="@string/pref_location_target_header"/>
+
+    <SwitchPreference
+        android:layout="@layout/pref_item"
+        android:key="pref_coord_row_target"
+        android:title="@string/pref_coord_row_target_title"
+        android:summary="@string/pref_coord_row_target_summary"
         android:defaultValue="false"/>
 
     <SwitchPreference
@@ -79,12 +118,11 @@
         android:summary="@string/pref_address_row_target_summary"
         android:defaultValue="false"/>
 
-    <SwitchPreference
-        android:layout="@layout/pref_item"
-        android:key="pref_address_row_map"
-        android:title="@string/pref_address_row_map_title"
-        android:summary="@string/pref_address_row_map_summary"
-        android:defaultValue="false"/>
+    <!-- Offline address data: dataset-wide options (confidence preset, dataset status). -->
+    <PreferenceCategory
+        android:layout="@layout/pref_category"
+        android:key="pref_address_header_key"
+        android:title="@string/pref_address_header"/>
 
     <!-- Feature 005 polish — confidence-indicator preset for the tilde marker prefixed onto
          the address text. Defaults to TIGHT to preserve the 2026-05-27 device-verified 20/100 m

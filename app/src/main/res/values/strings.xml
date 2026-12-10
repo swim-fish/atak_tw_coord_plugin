@@ -32,6 +32,15 @@
     <!-- Feature 007 US2/US1 — settings entries for readout visibility + search ordering. -->
     <string name="pref_readout_visible_title">Show on-map readout</string>
     <string name="pref_readout_visible_summary">Show or hide the on-map coordinate readout.</string>
+    <string name="pref_location_map_header">Map centre (MAP)</string>
+    <string name="pref_location_me_header">Self-location (ME)</string>
+    <string name="pref_location_target_header">Target (TGT)</string>
+    <string name="pref_coord_row_map_title">Show map-centre (MAP) coordinate</string>
+    <string name="pref_coord_row_map_summary">Shows the MAP coordinate row. Turning off “Show on-map readout” hides every row.</string>
+    <string name="pref_coord_row_me_title">Show self-location (ME) coordinate</string>
+    <string name="pref_coord_row_me_summary">Shows the ME coordinate row. Turning off “Show on-map readout” hides every row.</string>
+    <string name="pref_coord_row_target_title">Show target (TGT) coordinate</string>
+    <string name="pref_coord_row_target_summary">Shows the TGT coordinate row for the selected marker. Turning off “Show on-map readout” hides every row.</string>
     <string name="pref_search_result_ordering_title">Address search result order</string>
     <string name="pref_search_result_ordering_summary">Order native Address candidates by distance or best text match.</string>
     <string name="opt_address_ordering_distance">Distance</string>
@@ -109,11 +118,11 @@
     <!-- Settings — Offline Address preference category. -->
     <string name="pref_address_header">TW Coordinates · Offline address data</string>
     <string name="pref_address_row_me_title">Show address for self-location (ME)</string>
-    <string name="pref_address_row_me_summary">Adds an address line under the ME coordinate row.</string>
+    <string name="pref_address_row_me_summary">Shows an address line for ME. Independent of the ME coordinate row.</string>
     <string name="pref_address_row_target_title">Show address for target (TGT)</string>
-    <string name="pref_address_row_target_summary">Adds an address line under the TGT coordinate row.</string>
+    <string name="pref_address_row_target_summary">Shows an address line for the selected target. Independent of the TGT coordinate row.</string>
     <string name="pref_address_row_map_title">Show address for map-centre (MAP)</string>
-    <string name="pref_address_row_map_summary">Adds an address line under the MAP coordinate row.</string>
+    <string name="pref_address_row_map_summary">Shows an address line for the map centre. Independent of the MAP coordinate row.</string>
     <string name="pref_address_dataset_status_title">Dataset status</string>
     <string name="pref_address_dataset_status_summary_none">No dataset installed.</string>
     <string name="pref_address_dataset_status_summary_hint">No dataset installed — tap to manage data in TW Coordinates.</string>

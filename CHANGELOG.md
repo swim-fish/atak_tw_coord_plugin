@@ -7,6 +7,39 @@ follows Semantic Versioning. Per-feature design records live under
 
 ## [Unreleased]
 
+### Added
+
+- Per-location coordinate-row switches in TW Coordinates settings: "Show
+  map-centre (MAP) coordinate", "Show self-location (ME) coordinate" and
+  "Show target (TGT) coordinate" (`pref_coord_row_map`, `pref_coord_row_me`,
+  `pref_coord_row_target`). The ME coordinate row can now be hidden without
+  hiding the MAP row. "Show on-map readout" remains the master switch for every
+  coordinate and address row.
+
+### Changed
+
+- Settings are grouped by location (MAP, ME, TGT); each group holds its
+  coordinate-row and address-row switch. Dataset-wide options stay under the
+  offline address data group.
+- Coordinate rows default to MAP shown, ME and TGT hidden. This applies to
+  upgrades too: installs that never touched the new switches no longer show the
+  ME and TGT coordinate rows until the operator turns them on.
+- Address-switch summaries no longer say the address sits under the
+  coordinate row: an address line can now be shown on its own when that
+  location's coordinate row is off.
+
+### Fixed
+
+- With "Show on-map readout" off, an address update (map pan or self-location
+  change) no longer makes the MAP, ME or TGT address row reappear. Address
+  lookups for MAP and ME are skipped while the readout is hidden.
+- Turning an address-row switch on, or changing the display unit or language,
+  now re-feeds MAP and a selected TGT immediately (ME follows within the 1 s
+  self-location tick), so the address appears without waiting for the next map
+  movement or marker tap. The TGT coordinate row also repaints in the new unit.
+- Turning "Show on-map readout" back on clears addresses resolved before it was
+  hidden and re-resolves them from the current positions.
+
 ## [1.5.1] — 2026-08-01 — Compact structured Address layout
 
 ### Changed

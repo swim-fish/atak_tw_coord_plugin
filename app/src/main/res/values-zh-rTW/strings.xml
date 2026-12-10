@@ -91,11 +91,11 @@
     <!-- Settings — Offline Address preference category. -->
     <string name="pref_address_header">TW Coordinates · 離線地址資料</string>
     <string name="pref_address_row_me_title">顯示自身位置（ME）地址</string>
-    <string name="pref_address_row_me_summary">在 ME 座標列下方加上一行地址。</string>
+    <string name="pref_address_row_me_summary">顯示 ME 位置的地址列，可與 ME 座標列分開開關。</string>
     <string name="pref_address_row_target_title">顯示目標（TGT）地址</string>
-    <string name="pref_address_row_target_summary">在 TGT 座標列下方加上一行地址。</string>
+    <string name="pref_address_row_target_summary">顯示所選目標的地址列，可與 TGT 座標列分開開關。</string>
     <string name="pref_address_row_map_title">顯示地圖中心（MAP）地址</string>
-    <string name="pref_address_row_map_summary">在 MAP 座標列下方加上一行地址。</string>
+    <string name="pref_address_row_map_summary">顯示地圖中心的地址列，可與 MAP 座標列分開開關。</string>
     <string name="pref_address_dataset_status_title">資料集狀態</string>
     <string name="pref_address_dataset_status_summary_none">尚未安裝資料集。</string>
     <string name="pref_address_dataset_status_summary_hint">尚未安裝資料集 — 點此在 TW Coordinates 管理資料。</string>
@@ -144,6 +144,15 @@
     <!-- Backfill: feature 007 strings missing zh-rTW translations (MissingTranslation lint). -->
     <string name="pref_readout_visible_title">顯示地圖讀數</string>
     <string name="pref_readout_visible_summary">顯示或隱藏地圖上的座標讀數。</string>
+    <string name="pref_location_map_header">地圖中心（MAP）</string>
+    <string name="pref_location_me_header">自身位置（ME）</string>
+    <string name="pref_location_target_header">目標（TGT）</string>
+    <string name="pref_coord_row_map_title">顯示地圖中心（MAP）座標</string>
+    <string name="pref_coord_row_map_summary">顯示 MAP 座標列。「顯示地圖讀數」關閉時會隱藏所有列。</string>
+    <string name="pref_coord_row_me_title">顯示自身位置（ME）座標</string>
+    <string name="pref_coord_row_me_summary">顯示 ME 座標列。「顯示地圖讀數」關閉時會隱藏所有列。</string>
+    <string name="pref_coord_row_target_title">顯示目標（TGT）座標</string>
+    <string name="pref_coord_row_target_summary">顯示所選標記的 TGT 座標列。「顯示地圖讀數」關閉時會隱藏所有列。</string>
     <string name="pref_search_result_ordering_title">地址搜尋結果排序</string>
     <string name="pref_search_result_ordering_summary">依距離或文字相符程度排序原生地址候選結果。</string>
     <string name="opt_address_ordering_distance">距離</string>
