@@ -66,10 +66,29 @@ public interface FileSystem {
   // directory name (`.staging-<county>-<uuid>/`) for readable log/debug output.
   // ----------------------------------------------------------------------
 
-  /** {@code active/<county>/} — the per-county sub-directory under the active root. */
+  /**
+   * {@code active/<county>/} — the per-county sub-directory under the active root.
+   *
+   * <p>Containment guard (defence in depth behind {@link CountyNames#validate(String)}): the
+   * normalised result must be a strict descendant of the normalised active root, so a traversal
+   * ({@code ../x}) or absolute county can never resolve outside {@code active/}.
+   *
+   * @throws IllegalArgumentException if {@code county} resolves to the active root itself or
+   *     outside it
+   */
   default Path activeCountyDir(String county) {
     Objects.requireNonNull(county, "county");
-    return getActiveDir().resolve(county);
+    Path root = getActiveDir().normalize();
+    Path dir;
+    try {
+      dir = root.resolve(county).normalize();
+    } catch (java.nio.file.InvalidPathException e) {
+      throw new IllegalArgumentException("county is not a valid path segment", e);
+    }
+    if (!dir.startsWith(root) || dir.equals(root)) {
+      throw new IllegalArgumentException("county resolves outside the active directory");
+    }
+    return dir;
   }
 
   /**

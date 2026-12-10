@@ -121,6 +121,26 @@ public final class AddressBundleImporter {
   private ImportResult importCore(InputStream picked, String county, ProgressListener rawListener) {
     ProgressListener listener = rawListener != null ? rawListener : NULL_LISTENER;
     Path staging = null;
+    // A1 path-traversal guard: the county comes from an operator-supplied dataset's
+    // metadata.county and becomes a directory under active/. Reject it before any staging dir is
+    // created or any existing directory is moved aside, so a value such as "../../imagery" can
+    // never make activation rename-then-delete a directory outside active/.
+    Path active;
+    if (county == null) {
+      active = fs.getActiveDir();
+    } else {
+      String invalid = CountyNames.validate(county);
+      if (invalid != null) {
+        Log.w(TAG, "importFromInto rejected county: " + invalid);
+        return ImportResult.failure(ImportResult.Reason.INVALID_COUNTY, invalid);
+      }
+      try {
+        active = fs.activeCountyDir(county);
+      } catch (IllegalArgumentException e) {
+        Log.w(TAG, "importFromInto rejected county: " + e.getMessage());
+        return ImportResult.failure(ImportResult.Reason.INVALID_COUNTY, oneLine(e.getMessage()));
+      }
+    }
     try {
       // Phase 1 — copy with SHA.
       staging = (county == null) ? fs.createStagingDir() : fs.createCountyStagingDir(county);
@@ -166,7 +186,6 @@ public final class AddressBundleImporter {
 
       // Phase 3 — atomic activation.
       listener.onProgress(ProgressListener.Stage.ACTIVATING, 1, 1);
-      Path active = (county == null) ? fs.getActiveDir() : fs.activeCountyDir(county);
       Path oldActive = null;
       if (fs.exists(active)) {
         oldActive = active.resolveSibling("active-old-" + System.currentTimeMillis());
@@ -277,7 +296,14 @@ public final class AddressBundleImporter {
    */
   public AddressDataset activeForCounty(String county) {
     if (county == null || county.isEmpty()) return null;
-    return activeAt(fs.activeCountyDir(county));
+    Path dir;
+    try {
+      dir = fs.activeCountyDir(county);
+    } catch (IllegalArgumentException e) {
+      Log.w(TAG, "activeForCounty rejected county: " + e.getMessage());
+      return null;
+    }
+    return activeAt(dir);
   }
 
   private AddressDataset activeAt(Path active) {
@@ -702,6 +728,11 @@ public final class AddressBundleImporter {
 
     public enum Reason {
       NOT_OPENABLE,
+      /**
+       * {@code metadata.county} is not a safe single directory name (empty, leading {@code .} or
+       * {@code _}, path separator, {@code ..}, NUL, or absolute) — see {@link CountyNames}.
+       */
+      INVALID_COUNTY,
       /**
        * Operator picked a {@code .zip} bundle by mistake. v1 of the plugin expects a bare {@code
        * .sqlite} per {@code spec.md} Clarifications Session 2026-05-24 evening; full zip-bundle

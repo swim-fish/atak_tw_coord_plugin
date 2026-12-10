@@ -304,6 +304,24 @@ public final class BatchImportCoordinator implements AutoCloseable {
           System.currentTimeMillis() - startMs);
       return;
     }
+    String invalidCounty = CountyNames.validate(realCounty);
+    if (invalidCounty != null) {
+      // A1 path-traversal guard: metadata.county becomes active/<county>/, so an unsafe value
+      // (e.g. "../../imagery") is rejected before activation, and the extractor's staging dir is
+      // cleaned up here because the activation try/finally below is skipped.
+      try {
+        fs.deleteRecursively(ec.stagingDir());
+      } catch (Throwable t) {
+        Log.w(TAG, "cleanup of rejected staging " + ec.stagingDir() + " threw", t);
+      }
+      addAndFire(
+          parentZipName + "/places-" + countyFromFilename + ".sqlite",
+          countyFromFilename,
+          BatchImportReport.Status.FAILED,
+          "metadata.county invalid: " + invalidCounty,
+          System.currentTimeMillis() - startMs);
+      return;
+    }
     String county = realCounty;
     if (expectedCounty != null && !expectedCounty.equals(county)) {
       // Per-county Replace target's metadata.county didn't match the row the operator tapped.
@@ -457,6 +475,17 @@ public final class BatchImportCoordinator implements AutoCloseable {
           null,
           BatchImportReport.Status.FAILED,
           "metadata.county missing or empty",
+          System.currentTimeMillis() - startMs);
+      return;
+    }
+    String invalidCounty = CountyNames.validate(county);
+    if (invalidCounty != null) {
+      // A1 path-traversal guard: never hand an unsafe metadata.county to the importer.
+      addAndFire(
+          sqliteFile.getName(),
+          null,
+          BatchImportReport.Status.FAILED,
+          "metadata.county invalid: " + invalidCounty,
           System.currentTimeMillis() - startMs);
       return;
     }

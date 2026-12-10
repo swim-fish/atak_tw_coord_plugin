@@ -7,6 +7,18 @@ follows Semantic Versioning. Per-feature design records live under
 
 ## [Unreleased]
 
+### Fixed
+
+- Offline Address import now validates the dataset's `metadata.county` before
+  using it as a directory name. A crafted SQLite or ZIP dataset whose county was
+  a traversal (`../imagery`), an absolute path, or a reserved name such as
+  `_boundary` could previously make activation move aside and delete a
+  directory outside the plugin's `active/` folder. ZIP, bare `.sqlite`, and
+  per-county Replace imports now share one validator (also used by the legacy
+  auto-migration), the per-county directory resolver additionally refuses any
+  path that normalises outside `active/`, and a rejected import is reported as
+  failed with its staging directory cleaned up.
+
 ## [1.5.1] — 2026-08-01 — Compact structured Address layout
 
 ### Changed

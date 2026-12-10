@@ -189,14 +189,7 @@ public final class AutoMigrator {
    * separators, drive letters, and {@code ..} (zip-slip style traversal defence).
    */
   static String validateCounty(String county) {
-    if (county == null) return "county is null";
-    if (county.isEmpty()) return "county is empty";
-    if (county.contains("..")) return "county contains path traversal";
-    if (county.contains("/")) return "county contains forward slash";
-    if (county.contains("\\")) return "county contains backslash";
-    if (county.contains(":")) return "county contains colon";
-    if (county.contains("\0")) return "county contains null byte";
-    return null;
+    return CountyNames.validate(county);
   }
 
   private static String describe(Throwable t) {
