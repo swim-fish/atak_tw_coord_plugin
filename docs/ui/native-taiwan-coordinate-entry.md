@@ -113,9 +113,15 @@ ATAK-owned controls: Auto Fill · Clear · Copy · action/confirm
 ```
 
 The pane owns one outer `ScrollView`; no nested vertical scroller competes with
-ATAK's dialog. The root shrink-wraps compact Taipower, TWD97, and TWD67 content
-and caps tall Address content at a 216 dp viewport so structured fields scroll
-before reaching ATAK-owned elevation and action controls. Its geometry mirrors
+ATAK's dialog. The root shrink-wraps compact content and caps its viewport at
+216 dp. ATAK overlays its elevation and marker rows on the bottom of the pane
+holder (`currentCoordPane` is a `match_parent` child of a `RelativeLayout`
+whose bottom rows use `layout_alignParentBottom`), so `BoundedPaneScrollView`
+also subtracts the measured height of those bottom-aligned siblings, never
+going below one 48 dp row. On a landscape phone this leaves about 111 dp, so
+TWD97, TWD67, and structured Address scroll instead of drawing under
+Elevation / Pull Elevation. The check uses only public Android view APIs; if the
+host hierarchy differs, the fixed 216 dp cap still applies. Its geometry mirrors
 ATAK's DD pane: compact horizontal label/input/unit rows, native underline
 inputs at `wrap_content` height, 13 sp normal / 17 sp large title text, a 2 dp
 top inset, and system/zone selectors whose outer and clickable heights both

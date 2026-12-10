@@ -7,6 +7,14 @@ follows Semantic Versioning. Per-feature design records live under
 
 ## [Unreleased]
 
+### Fixed
+
+- In ATAK's Go To / Convert Coordinate dialog on landscape phones, the Taiwan
+  tab's TWD97, TWD67 and structured Address content no longer draws under
+  ATAK's Elevation row and Pull Elevation button. The pane now reserves the
+  height of the host's bottom-aligned elevation and marker rows and scrolls
+  instead, so taps on the TM2 zone selector no longer reach Pull Elevation.
+
 ## [1.5.1] — 2026-08-01 — Compact structured Address layout
 
 ### Changed
