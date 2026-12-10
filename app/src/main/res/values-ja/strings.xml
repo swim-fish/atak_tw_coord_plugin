@@ -27,6 +27,15 @@
     <string name="pref_ui_language_summary">プラグインの UI 言語を上書き</string>
     <string name="pref_readout_visible_title">地図の読み取り値を表示</string>
     <string name="pref_readout_visible_summary">地図上の座標読み取り値の表示／非表示を切り替えます。</string>
+    <string name="pref_location_map_header">地図中央（MAP）</string>
+    <string name="pref_location_me_header">自分の位置（ME）</string>
+    <string name="pref_location_target_header">ターゲット（TGT）</string>
+    <string name="pref_coord_row_map_title">地図中央（MAP）の座標を表示</string>
+    <string name="pref_coord_row_map_summary">MAP 座標行を表示します。「地図の読み取り値を表示」をオフにするとすべての行が非表示になります。</string>
+    <string name="pref_coord_row_me_title">自分の位置（ME）の座標を表示</string>
+    <string name="pref_coord_row_me_summary">ME 座標行を表示します。「地図の読み取り値を表示」をオフにするとすべての行が非表示になります。</string>
+    <string name="pref_coord_row_target_title">ターゲット（TGT）の座標を表示</string>
+    <string name="pref_coord_row_target_summary">選択したマーカーの TGT 座標行を表示します。「地図の読み取り値を表示」をオフにするとすべての行が非表示になります。</string>
     <string name="pref_search_result_ordering_title">住所検索結果の並び順</string>
     <string name="pref_search_result_ordering_summary">ネイティブ住所候補を距離または文字列の一致度で並べ替えます。</string>
     <string name="opt_address_ordering_distance">距離</string>
@@ -95,11 +104,11 @@
     <!-- Settings — Offline Address preference category. -->
     <string name="pref_address_header">TW Coordinates · オフライン住所データ</string>
     <string name="pref_address_row_me_title">自分の位置（ME）の住所を表示</string>
-    <string name="pref_address_row_me_summary">ME 座標行の下に住所行を追加します。</string>
+    <string name="pref_address_row_me_summary">ME の住所行を表示します。ME 座標行とは別にオン／オフできます。</string>
     <string name="pref_address_row_target_title">ターゲット（TGT）の住所を表示</string>
-    <string name="pref_address_row_target_summary">TGT 座標行の下に住所行を追加します。</string>
+    <string name="pref_address_row_target_summary">選択したターゲットの住所行を表示します。TGT 座標行とは別にオン／オフできます。</string>
     <string name="pref_address_row_map_title">地図中央（MAP）の住所を表示</string>
-    <string name="pref_address_row_map_summary">MAP 座標行の下に住所行を追加します。</string>
+    <string name="pref_address_row_map_summary">地図中央の住所行を表示します。MAP 座標行とは別にオン／オフできます。</string>
     <string name="pref_address_dataset_status_title">データセット状態</string>
     <string name="pref_address_dataset_status_summary_none">データセットがインストールされていません。</string>
     <string name="pref_address_dataset_status_summary_hint">データセットがインストールされていません — タップして TW Coordinates でデータを管理します。</string>

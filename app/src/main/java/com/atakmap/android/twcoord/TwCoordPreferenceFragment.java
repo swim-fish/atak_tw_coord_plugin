@@ -144,6 +144,7 @@ public class TwCoordPreferenceFragment extends PluginPreferenceFragment
     refreshCoordUnitSummary(wrapped);
     refreshLanguageSummary(wrapped);
     refreshFeature007(wrapped);
+    refreshLocationGroups(wrapped);
 
     // Feature 004 / US3 — re-title the Offline Address category + 3 SwitchPreferences and refresh
     // the dataset-presence status row's summary + clickability per the three states in
@@ -173,6 +174,35 @@ public class TwCoordPreferenceFragment extends PluginPreferenceFragment
     CharSequence entry = ordering.getEntry();
     ordering.setSummary(
         entry != null ? entry : wrapped.getString(R.string.pref_search_result_ordering_summary));
+  }
+
+  /** Re-title the three per-location groups and their coordinate-row switches. */
+  private void refreshLocationGroups(Context wrapped) {
+    setPreferenceTitle(
+        "pref_location_map_header", wrapped.getString(R.string.pref_location_map_header));
+    setPreferenceTitle(
+        "pref_location_me_header", wrapped.getString(R.string.pref_location_me_header));
+    setPreferenceTitle(
+        "pref_location_target_header", wrapped.getString(R.string.pref_location_target_header));
+    setTitleAndSummary(
+        "pref_coord_row_map",
+        wrapped.getString(R.string.pref_coord_row_map_title),
+        wrapped.getString(R.string.pref_coord_row_map_summary));
+    setTitleAndSummary(
+        "pref_coord_row_me",
+        wrapped.getString(R.string.pref_coord_row_me_title),
+        wrapped.getString(R.string.pref_coord_row_me_summary));
+    setTitleAndSummary(
+        "pref_coord_row_target",
+        wrapped.getString(R.string.pref_coord_row_target_title),
+        wrapped.getString(R.string.pref_coord_row_target_summary));
+  }
+
+  private void setTitleAndSummary(String key, String title, String summary) {
+    Preference p = findPreference(key);
+    if (p == null) return;
+    p.setTitle(title);
+    p.setSummary(summary);
   }
 
   private void refreshAddressSection(Context wrapped) {

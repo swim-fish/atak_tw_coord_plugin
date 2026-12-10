@@ -263,8 +263,9 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         boolean confidenceChanged =
             snap.confidenceThresholds() != activePrefs.confidenceThresholds();
         activePrefs = snap;
-        // Feature 007 US2 — apply on-map readout visibility (its key fires fireAll()). Idempotent.
-        if (widget != null && prefs != null) widget.setVisible(prefs.isReadoutVisible());
+        // Apply the master readout switch and the per-location coordinate-row switches (their keys
+        // fire fireAll()). Idempotent.
+        applyReadoutVisibility();
         if (languageChanged) {
           rebuildLocalisedContext();
           if (nativeEntryRegistrar != null) {
@@ -283,9 +284,6 @@ public class TwCoordMapComponent extends AbstractMapComponent {
                 localisedPluginContext.getString(R.string.widget_address_empty_state));
           }
         }
-        // Repaint both rows with the new unit / language.
-        renderMapCentre();
-        renderMeFromLastKnown();
         // Propagate per-row toggle changes to the address subsystem.
         if (addressSubsystem != null) {
           if (meToggleChanged) {
@@ -301,6 +299,13 @@ public class TwCoordMapComponent extends AbstractMapComponent {
             addressSubsystem.setConfidenceThresholds(snap.confidenceThresholds());
           }
         }
+        // Repaint every row with the new unit / language, and re-feed the address subsystem so
+        // an address switch turned on (or a readout turned back on) applies immediately.
+        renderMapCentre();
+        renderMeFromLastKnown();
+        if (lastClickedTarget instanceof PointMapItem) {
+          renderTargetFrom((PointMapItem) lastClickedTarget);
+        }
       };
 
   private final SelfMarkerSubscriber.Listener subListener =
@@ -315,7 +320,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
           lastMeLine = line;
           widget.render(lastMapLine, lastMeLine, lastTargetLine);
           // Feature 004 — feed the address subsystem so the ME address row updates.
-          if (addressSubsystem != null) {
+          if (addressSubsystem != null && widget.isVisible()) {
             try {
               addressSubsystem.onCoord(
                   AddressSubsystem.Row.ME, fix.latitudeDeg(), fix.longitudeDeg());
@@ -399,9 +404,8 @@ public class TwCoordMapComponent extends AbstractMapComponent {
 
     this.widget = new TwCoordWidget(view);
     widget.attach();
-    // Feature 007 US2 — apply the persisted on-map readout visibility (replaces the show/hide the
-    // old tool-button cycle provided). Defaults to shown.
-    widget.setVisible(prefs.isReadoutVisible());
+    // Apply the persisted master readout switch and per-location coordinate-row switches.
+    applyReadoutVisibility();
 
     this.selfSub =
         new SelfMarkerSubscriber(
@@ -913,7 +917,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
     lastMapLine = line;
     widget.render(lastMapLine, lastMeLine, lastTargetLine);
     // Feature 004 — feed the address subsystem so the MAP address row updates.
-    if (addressSubsystem != null) {
+    if (addressSubsystem != null && widget.isVisible()) {
       try {
         addressSubsystem.onCoord(
             AddressSubsystem.Row.MAP, centre.getLatitude(), centre.getLongitude());
@@ -953,6 +957,29 @@ public class TwCoordMapComponent extends AbstractMapComponent {
     widget.render(lastMapLine, lastMeLine, lastTargetLine);
   }
 
+  /** Push the master readout switch and the three coordinate-row switches into the widget. */
+  private void applyReadoutVisibility() {
+    if (widget == null || prefs == null) return;
+    boolean wasVisible = widget.isVisible();
+    boolean nowVisible = prefs.isReadoutVisible();
+    if (!wasVisible && nowVisible && addressSubsystem != null) {
+      // Address lookups are skipped while the readout is hidden, so the last address shown may
+      // belong to an old position. Drop it; the caller's re-render feeds fresh coordinates.
+      try {
+        for (AddressSubsystem.Row r : AddressSubsystem.Row.values()) {
+          addressSubsystem.clearRow(r);
+        }
+      } catch (RuntimeException t) {
+        android.util.Log.w("TwCoordMapComponent", "clear stale address rows threw", t);
+      }
+    }
+    widget.setRowVisibility(
+        prefs.isReadoutVisible(),
+        prefs.isCoordRowMapVisible(),
+        prefs.isCoordRowMeVisible(),
+        prefs.isCoordRowTargetVisible());
+  }
+
   private void renderTargetFrom(PointMapItem item) {
     if (item == null || widget == null || strings == null) return;
     GeoPoint p = item.getPoint();
@@ -965,7 +992,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         formatter.format(Wgs84.Source.COT_TARGET, result, activePrefs.coordUnit(), strings);
     widget.render(null, null, lastTargetLine);
     // Feature 004 — feed the address subsystem so the TGT address row updates.
-    if (addressSubsystem != null) {
+    if (addressSubsystem != null && widget.isVisible()) {
       try {
         addressSubsystem.onCoord(AddressSubsystem.Row.TGT, p.getLatitude(), p.getLongitude());
       } catch (Throwable t) {

@@ -227,8 +227,10 @@ ATAK 接受解析後的地址並移至該位置，即表示完成。只選取候
 - Tools → **TW Coordinates** → **TW Coordinates 設定**
 - **Settings → Tool Preferences → Specific Tool Preferences → TW Coordinates**
 
-設定包含顯示格式、MAP／ME／TGT 顯示狀態、地址列、信心門檻、Address
-候選排序與外掛介面語言。變更後會立即重新繪製讀值，不必重啟 ATAK。
+設定包含顯示格式、「顯示地圖讀數」總開關、MAP／ME／TGT 三組各自的座標與
+地址開關、信心門檻、Address 候選排序與外掛介面語言。預設只顯示 MAP 座標列；
+要顯示 ME 或 TGT 座標，請打開對應的座標開關。地址開關和座標開關互相獨立；
+關閉「顯示地圖讀數」會隱藏所有列。變更後會立即重新繪製讀值，不必重啟 ATAK。
 
 ## 疑難排解
 

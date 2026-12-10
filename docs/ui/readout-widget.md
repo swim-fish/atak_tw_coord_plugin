@@ -5,6 +5,7 @@
 **Phases**:
 - US1 — initial widget shipped 2026-05-16 (T034 / T035 / T036)
 - US2 (feature 004) — per-anchor address row added under each coordinate row (T036–T037)
+- Per-location coordinate-row switches (`pref_coord_row_map` / `_me` / `_target`)
 
 ## Anatomy
 
@@ -20,6 +21,25 @@
 └──────────────────────────────────┘        └──────────────────────────────────┘
 ```
 
+## Visibility gates
+
+| Row | Shown when |
+|-----|-----------|
+| MAP coordinate | `pref_readout_visible` and `pref_coord_row_map` (default on) |
+| ME coordinate | `pref_readout_visible` and `pref_coord_row_me` (default off) |
+| TGT coordinate | `pref_readout_visible`, `pref_coord_row_target` (default off), and a marker is selected |
+| MAP / ME address | `pref_readout_visible` and the address state is not `Hidden` |
+| TGT address | `pref_readout_visible`, a marker is selected, and the address state is not `Hidden` |
+
+`pref_readout_visible` is the master switch. A coordinate-row switch hides only
+its own coordinate row; the address row of the same location follows its own
+`pref_address_row_*` switch, so an address can be shown without its coordinate.
+`TwCoordWidget.setRowVisibility(...)` applies all four switches; address updates
+refresh the row text while hidden but never make a row visible while the master
+switch is off. MAP / ME / TGT address lookups are skipped while the master switch
+is off; when it turns back on, the address rows are cleared and re-resolved from
+the current positions.
+
 Implementation: one `LinearLayoutWidget` per anchor. Each anchor's
 column contains the coordinate row's `TextWidget` followed
 (immediately, same anchor) by a sibling `TextWidget` for the address
@@ -30,10 +50,11 @@ by `Formatter.format(...)`. Address-row text + visibility come from an
 ## Address row — added by feature 004 (US2)
 
 A second sibling `TextWidget` per anchor renders the reverse-resolved
-address for that anchor's coordinate. The row is **gated by two
-independent conditions**: per-row Settings toggle ON, and a dataset is
-active. All toggles default to off; the upgrade is visually zero-change
-until the operator opts in.
+address for that anchor's coordinate. The row is **gated by three
+conditions**: the master `pref_readout_visible` switch is on, the per-row
+address toggle is on, and a dataset is active. All address toggles default to
+off. The address row does not depend on the coordinate-row switch of the same
+location.
 
 | State        | Visible text                          | Colour                        |
 |--------------|---------------------------------------|-------------------------------|

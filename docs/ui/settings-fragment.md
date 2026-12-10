@@ -58,9 +58,11 @@ Entries declared in `app/src/main/res/xml/preferences.xml`:
 | `pref_search_result_ordering`| `PanListPreference` — `DISTANCE` · `MOST_SIMILAR` (feature 007 US1) | `DISTANCE` |
 | `pref_ui_language`           | `ListPreference` — `SYSTEM` · `EN` · `ZH_TW` · `JA`  | `SYSTEM`   |
 
-`pref_readout_visible` (title `Show on-map readout`) gates the on-map readout
-widget — it replaces the show/hide that the old tool-button cycle's `Off` state
-used to provide; applied at `onCreate` and live via `prefListener`.
+`pref_readout_visible` (title `Show on-map readout`) is the master switch for
+the on-map readout widget — it replaces the show/hide that the old tool-button
+cycle's `Off` state used to provide; applied at `onCreate` and live via
+`prefListener`. While it is off, every coordinate and address row stays hidden,
+including after address updates, and MAP / ME address lookups are skipped.
 `pref_search_result_ordering` (title `Address search result order`) controls
 candidate ordering for the native Taiwan Address tab.
 
@@ -106,20 +108,47 @@ Re-using ATAK's `ToolsPreferenceFragment.register(...)` puts our
 settings entry next to every other plugin's settings — predictable
 discovery for the user, no bespoke UI.
 
+## Per-location groups
+
+Below the accuracy notice, one `PreferenceCategory` per readout location holds
+that location's coordinate-row switch and address-row switch. The coordinate
+switch hides only its own coordinate row; the address switch is the feature 004
+address gate. `pref_readout_visible` still hides every row.
+
+```
+┌─ Map centre (MAP) ──────────────────────────────────────────┐
+│  Show map-centre (MAP) coordinate           [● on ]         │
+│  Show address for map-centre (MAP)          [○ off]         │
+├─ Self-location (ME) ────────────────────────────────────────┤
+│  Show self-location (ME) coordinate         [○ off]         │
+│  Show address for self-location (ME)        [○ off]         │
+├─ Target (TGT) ──────────────────────────────────────────────┤
+│  Show target (TGT) coordinate               [○ off]         │
+│  Show address for target (TGT)              [○ off]         │
+└─────────────────────────────────────────────────────────────┘
+```
+
+| Key                     | Type               | Default | Notes                         |
+|-------------------------|--------------------|---------|-------------------------------|
+| `pref_coord_row_map`    | `SwitchPreference` | `true`  | MAP coordinate row            |
+| `pref_coord_row_me`     | `SwitchPreference` | `false` | ME coordinate row             |
+| `pref_coord_row_target` | `SwitchPreference` | `false` | TGT coordinate row (selected marker) |
+
+Missing keys read as these defaults, so an upgraded install shows only the MAP
+coordinate row until the operator turns ME or TGT on. Address rows are not tied
+to their coordinate row: an address can be shown while the coordinate row is
+hidden.
+
 ## Offline Address section — features 004 (US3) + 005 Phase 7
 
-Added below the existing accuracy notice category. Three flat
-`SwitchPreference` toggles (no master switch — per Clarifications
-Session 2026-05-24 Q2), a confidence-indicator preset dropdown
-(Phase 7 polish), a dataset-status row (which closes Settings before opening
-the Offline Address page), and a dynamically-populated per-county list.
+The three address-row `SwitchPreference` toggles live in the per-location
+groups above. The offline address data category keeps the dataset-wide items:
+a confidence-indicator preset dropdown (Phase 7 polish), a dataset-status row
+(which closes Settings before opening the Offline Address page), and a
+dynamically-populated per-county list.
 
 ```
 ┌─ Offline Address ───────────────────────────────────────────┐
-│                                                             │
-│  Show address for self-location (ME)        [○ off]         │
-│  Show address for target (TGT)              [● on ]         │
-│  Show address for map-centre (MAP)          [○ off]         │
 │                                                             │
 │  Confidence indicator                                       │
 │  嚴格（~ 20 公尺 / ~~ 100 公尺）                              │

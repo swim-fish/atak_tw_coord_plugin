@@ -246,9 +246,13 @@ To change readouts and other plugin options, use either path:
 - Tools → **TW Coordinates** → **TW Coordinates settings**
 - **Settings → Tool Preferences → Specific Tool Preferences → TW Coordinates**
 
-Settings include the display unit, MAP/ME/TGT visibility, address rows,
-confidence preset, Address candidate ordering, and plugin UI language.
-Changes repaint the current readouts without requiring an ATAK restart.
+Settings include the display unit, the **Show on-map readout** master switch,
+a MAP / ME / TGT group with separate coordinate and address switches, the
+confidence preset, Address candidate ordering, and plugin UI language. By
+default only the MAP coordinate row is shown; turn on the ME or TGT coordinate
+switch to add those rows. Address switches are independent of the coordinate
+switches, and turning off **Show on-map readout** hides every row. Changes
+repaint the current readouts without requiring an ATAK restart.
 
 ## Troubleshooting
 

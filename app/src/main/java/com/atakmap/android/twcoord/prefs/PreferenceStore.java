@@ -69,6 +69,13 @@ public final class PreferenceStore {
   // reacts within one refresh cycle.
   public static final String KEY_READOUT_VISIBLE = "pref_readout_visible";
 
+  // Per-location coordinate rows. The master readout switch above still hides everything; these
+  // hide one coordinate row each. Defaults: MAP shown, ME and TGT hidden (operator decision
+  // 2026-12-10); missing keys read as those defaults, including on upgrade.
+  public static final String KEY_COORD_ROW_MAP = "pref_coord_row_map";
+  public static final String KEY_COORD_ROW_ME = "pref_coord_row_me";
+  public static final String KEY_COORD_ROW_TARGET = "pref_coord_row_target";
+
   private static final String TAG = "TwCoordPrefs";
 
   private final SharedPreferences sp;
@@ -97,7 +104,10 @@ public final class PreferenceStore {
                 || KEY_ADDRESS_ROW_TARGET.equals(key)
                 || KEY_ADDRESS_ROW_MAP.equals(key)
                 || KEY_ADDRESS_CONFIDENCE_PRESET.equals(key)
-                || KEY_READOUT_VISIBLE.equals(key)) {
+                || KEY_READOUT_VISIBLE.equals(key)
+                || KEY_COORD_ROW_MAP.equals(key)
+                || KEY_COORD_ROW_ME.equals(key)
+                || KEY_COORD_ROW_TARGET.equals(key)) {
               fireAll();
             }
           }
@@ -284,5 +294,32 @@ public final class PreferenceStore {
 
   public void setReadoutVisible(boolean visible) {
     sp.edit().putBoolean(KEY_READOUT_VISIBLE, visible).apply();
+  }
+
+  /** Whether the map-centre coordinate row is shown. Defaults to true. */
+  public boolean isCoordRowMapVisible() {
+    return sp.getBoolean(KEY_COORD_ROW_MAP, true);
+  }
+
+  /** Whether the self-location (ME) coordinate row is shown. Defaults to false. */
+  public boolean isCoordRowMeVisible() {
+    return sp.getBoolean(KEY_COORD_ROW_ME, false);
+  }
+
+  /** Whether the selected-target coordinate row is shown. Defaults to false. */
+  public boolean isCoordRowTargetVisible() {
+    return sp.getBoolean(KEY_COORD_ROW_TARGET, false);
+  }
+
+  public void setCoordRowMapVisible(boolean visible) {
+    sp.edit().putBoolean(KEY_COORD_ROW_MAP, visible).apply();
+  }
+
+  public void setCoordRowMeVisible(boolean visible) {
+    sp.edit().putBoolean(KEY_COORD_ROW_ME, visible).apply();
+  }
+
+  public void setCoordRowTargetVisible(boolean visible) {
+    sp.edit().putBoolean(KEY_COORD_ROW_TARGET, visible).apply();
   }
 }

@@ -74,6 +74,14 @@ public final class TwCoordWidget {
   private DisplayLine lastMe;
   private DisplayLine lastTarget;
 
+  // Visibility gates. readoutVisible is the master switch (pref_readout_visible); the per-row
+  // flags hide one coordinate row each (pref_coord_row_*). Address rows follow the master switch
+  // only: their own enable/disable lives in AddressSubsystem (pref_address_row_*).
+  private boolean readoutVisible = true;
+  private boolean mapCoordEnabled = true;
+  private boolean meCoordEnabled = false;
+  private boolean targetCoordEnabled = false;
+
   public TwCoordWidget(MapView mapView) {
     this.mapView = mapView;
   }
@@ -170,33 +178,62 @@ public final class TwCoordWidget {
     lastTargetAddr = AddressRowState.hidden();
   }
 
-  /** Toggle all three rows on/off. Returns the new visibility state (true = visible). */
+  /** Toggle the master readout switch. Returns the new state (true = visible). */
   public boolean toggleVisibility() {
-    boolean newVisible = mapRow == null || !mapRow.isVisible();
+    boolean newVisible = !readoutVisible;
     setVisible(newVisible);
     return newVisible;
   }
 
+  /** Master readout switch state (not whether any individual row is currently drawn). */
   public boolean isVisible() {
-    return mapRow != null && mapRow.isVisible();
+    return readoutVisible;
   }
 
+  /** Master readout switch: hides or restores every coordinate and address row. */
   public void setVisible(boolean visible) {
-    if (mapRow != null) mapRow.setVisible(visible);
-    if (meRow != null) meRow.setVisible(visible);
-    if (targetRow != null) targetRow.setVisible(visible && lastTarget != null);
-    if (visible) {
-      // Restore each address row's visibility from its last known state (Hidden stays
-      // hidden; Text / Loading / EmptyState become visible again).
-      if (mapAddrRow != null) mapAddrRow.setVisible(addressVisibleFor(lastMapAddr));
-      if (meAddrRow != null) meAddrRow.setVisible(addressVisibleFor(lastMeAddr));
-      if (targetAddrRow != null)
-        targetAddrRow.setVisible(lastTarget != null && addressVisibleFor(lastTargetAddr));
-    } else {
-      if (mapAddrRow != null) mapAddrRow.setVisible(false);
-      if (meAddrRow != null) meAddrRow.setVisible(false);
-      if (targetAddrRow != null) targetAddrRow.setVisible(false);
-    }
+    readoutVisible = visible;
+    applyVisibility();
+  }
+
+  /**
+   * Apply the master switch and the three per-location coordinate-row switches in one call. Address
+   * rows are gated by the master switch only.
+   */
+  public void setRowVisibility(
+      boolean readout, boolean mapCoord, boolean meCoord, boolean tgtCoord) {
+    readoutVisible = readout;
+    mapCoordEnabled = mapCoord;
+    meCoordEnabled = meCoord;
+    targetCoordEnabled = tgtCoord;
+    applyVisibility();
+  }
+
+  /** Whether the MAP coordinate row should currently be drawn. */
+  public boolean isMapCoordShown() {
+    return readoutVisible && mapCoordEnabled;
+  }
+
+  /** Whether the ME coordinate row should currently be drawn. */
+  public boolean isMeCoordShown() {
+    return readoutVisible && meCoordEnabled;
+  }
+
+  private void applyVisibility() {
+    if (mapRow != null) mapRow.setVisible(isMapCoordShown());
+    if (meRow != null) meRow.setVisible(isMeCoordShown());
+    if (targetRow != null) targetRow.setVisible(targetCoordShown());
+    // Address rows: restore from the last known state (Hidden stays hidden; Text / Loading /
+    // EmptyState become visible again) when the master switch is on.
+    if (mapAddrRow != null) mapAddrRow.setVisible(readoutVisible && addressVisibleFor(lastMapAddr));
+    if (meAddrRow != null) meAddrRow.setVisible(readoutVisible && addressVisibleFor(lastMeAddr));
+    if (targetAddrRow != null)
+      targetAddrRow.setVisible(
+          readoutVisible && lastTarget != null && addressVisibleFor(lastTargetAddr));
+  }
+
+  private boolean targetCoordShown() {
+    return readoutVisible && targetCoordEnabled && lastTarget != null;
   }
 
   public void render(DisplayLine mapCentreLine, DisplayLine selfLine, DisplayLine targetLine) {
@@ -211,7 +248,7 @@ public final class TwCoordWidget {
     if (targetRow != null && !equalsNullable(targetLine, lastTarget)) {
       paint(targetRow, targetLine);
       lastTarget = targetLine;
-      targetRow.setVisible(targetLine != null && isVisible());
+      targetRow.setVisible(targetCoordShown());
     }
   }
 
@@ -223,7 +260,7 @@ public final class TwCoordWidget {
     }
     lastTarget = null;
     if (targetAddrRow != null) {
-      paintAddressRow(targetAddrRow, AddressRowState.hidden());
+      paintAddressRow(targetAddrRow, AddressRowState.hidden(), false);
     }
     lastTargetAddr = AddressRowState.hidden();
   }
@@ -284,15 +321,15 @@ public final class TwCoordWidget {
       AddressRowState e = meState != null ? meState : AddressRowState.hidden();
       AddressRowState t = targetState != null ? targetState : AddressRowState.hidden();
       if (mapAddrRow != null && !m.equals(lastMapAddr)) {
-        paintAddressRow(mapAddrRow, m);
+        paintAddressRow(mapAddrRow, m, readoutVisible);
         lastMapAddr = m;
       }
       if (meAddrRow != null && !e.equals(lastMeAddr)) {
-        paintAddressRow(meAddrRow, e);
+        paintAddressRow(meAddrRow, e, readoutVisible);
         lastMeAddr = e;
       }
       if (targetAddrRow != null && !t.equals(lastTargetAddr)) {
-        paintAddressRow(targetAddrRow, t);
+        paintAddressRow(targetAddrRow, t, readoutVisible && lastTarget != null);
         lastTargetAddr = t;
       }
     } catch (Throwable thr) {
@@ -301,9 +338,14 @@ public final class TwCoordWidget {
     }
   }
 
-  private void paintAddressRow(TextWidget row, AddressRowState state) {
+  /**
+   * Paint one address row. {@code allowed} carries the row's visibility gate (master readout
+   * switch, plus a selected target for TGT): the text is always refreshed so the row is current
+   * when the gate re-opens, but the row is only made visible while the gate is open.
+   */
+  private void paintAddressRow(TextWidget row, AddressRowState state, boolean allowed) {
     String text = addressTextFor(state, addressLoadingText, addressEmptyText);
-    boolean nextVisible = addressVisibleFor(state);
+    boolean nextVisible = allowed && addressVisibleFor(state);
     if (!state.isHidden()) {
       row.setText(text);
     }
