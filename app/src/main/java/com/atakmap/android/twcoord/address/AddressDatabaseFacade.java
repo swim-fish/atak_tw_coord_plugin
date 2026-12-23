@@ -40,6 +40,15 @@ public interface AddressDatabaseFacade extends AutoCloseable {
   AddressRecord nearestWithin(double lat, double lon, double radiusMeters);
 
   /**
+   * Returns up to {@code limit} door plates inside the box, in no particular order. Runs off the UI
+   * thread for close-zoom map labels; failures return an empty list.
+   */
+  default List<HouseNumberPoint> houseNumbersIn(
+      double south, double west, double north, double east, int limit) {
+    return java.util.Collections.emptyList();
+  }
+
+  /**
    * Returns distinct non-blank imported {@code places.township} values. The query is bounded and
    * deterministic; production callers run it on the shared address worker, never on the UI thread.
    */

@@ -38,6 +38,20 @@ Closing the current foreground surface before opening the destination is part
 of the UI contract. Reversing that order can leave a successfully opened
 DropDown hidden below Settings or leave Settings covering the map.
 
+## House-number controls
+
+A card below the settings button (`R.id.house_number_card`) stays visible in both
+states:
+
+- The switch (`R.id.house_number_switch`) turns the map house numbers on or off.
+- While it is on, one swatch per outline colour is shown. Tapping a swatch
+  applies that colour at once; the selected swatch has a check mark and its name
+  is shown above the row.
+
+`HouseNumberControls` writes the same preferences as the settings screen
+(`pref_house_number_labels`, `pref_house_number_edge_color`), so both places
+always show the same values.
+
 ## Anatomy
 
 The page renders one of two states from the active multi-county registry. The

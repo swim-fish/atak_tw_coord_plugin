@@ -141,6 +141,16 @@
     <string name="pref_address_dataset_status_summary_multi_format">%1$d 件のデータセットを使用中 — タップして TW Coordinates でデータを管理</string>
 
     <!-- Feature 005 polish — 信頼度インジケーターのプリセット（初訳；T050 で校正予定）。 -->
+    <string name="pref_house_number_labels_title">地図に番地を表示（試作）</string>
+    <string name="pref_house_number_labels_summary">地図を十分に拡大すると番地を表示します。オフライン住所データが必要です。番地の後の「+」は、同じ位置にほかの番地もあることを示します。番地をタップすると完全な住所を表示します。</string>
+    <string name="pref_house_number_edge_color_title">番地の縁取りの色</string>
+    <string name="opt_edge_yellow">黄</string>
+    <string name="opt_edge_orange">オレンジ</string>
+    <string name="opt_edge_green">緑</string>
+    <string name="opt_edge_cyan">シアン</string>
+    <string name="opt_edge_white">白</string>
+    <string name="opt_edge_black">黒</string>
+    <string name="house_number_addresses_title">この位置の住所（%1$d 件）</string>
     <string name="pref_address_confidence_preset_title">信頼度インジケーター</string>
     <string name="pref_address_confidence_preset_summary">最寄りの住所レコードがクエリ点から遠い場合に ~ / ~~ を住所の前に付けます。</string>
     <string name="opt_confidence_off">オフ（接頭辞なし）</string>

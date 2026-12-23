@@ -56,4 +56,24 @@
         <item>MOST_SIMILAR</item>
     </string-array>
 
+    <!-- House-number label edge. Both arrays follow the HouseNumberEdgeColor enum order; values are
+         its names and are not translatable. -->
+    <string-array name="house_number_edge_entries">
+        <item>@string/opt_edge_yellow</item>
+        <item>@string/opt_edge_orange</item>
+        <item>@string/opt_edge_green</item>
+        <item>@string/opt_edge_cyan</item>
+        <item>@string/opt_edge_white</item>
+        <item>@string/opt_edge_black</item>
+    </string-array>
+
+    <string-array name="house_number_edge_values" translatable="false">
+        <item>YELLOW</item>
+        <item>ORANGE</item>
+        <item>GREEN</item>
+        <item>CYAN</item>
+        <item>WHITE</item>
+        <item>BLACK</item>
+    </string-array>
+
 </resources>

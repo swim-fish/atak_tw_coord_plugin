@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
 import com.atakmap.android.twcoord.address.ConfidenceThresholds;
+import com.atakmap.android.twcoord.address.labels.HouseNumberEdgeColor;
 import com.atakmap.android.twcoord.address.lookup.ResultOrdering;
 import com.atakmap.android.twcoord.coord.CoordinateUnit;
 import com.atakmap.android.twcoord.i18n.LanguageOverride;
@@ -76,6 +77,10 @@ public final class PreferenceStore {
   public static final String KEY_COORD_ROW_ME = "pref_coord_row_me";
   public static final String KEY_COORD_ROW_TARGET = "pref_coord_row_target";
 
+  // Close-zoom house-number labels on the map. Independent of the readout; defaults to off.
+  public static final String KEY_HOUSE_NUMBER_LABELS = "pref_house_number_labels";
+  public static final String KEY_HOUSE_NUMBER_EDGE_COLOR = "pref_house_number_edge_color";
+
   private static final String TAG = "TwCoordPrefs";
 
   private final SharedPreferences sp;
@@ -107,7 +112,9 @@ public final class PreferenceStore {
                 || KEY_READOUT_VISIBLE.equals(key)
                 || KEY_COORD_ROW_MAP.equals(key)
                 || KEY_COORD_ROW_ME.equals(key)
-                || KEY_COORD_ROW_TARGET.equals(key)) {
+                || KEY_COORD_ROW_TARGET.equals(key)
+                || KEY_HOUSE_NUMBER_LABELS.equals(key)
+                || KEY_HOUSE_NUMBER_EDGE_COLOR.equals(key)) {
               fireAll();
             }
           }
@@ -309,6 +316,24 @@ public final class PreferenceStore {
   /** Whether the selected-target coordinate row is shown. Defaults to false. */
   public boolean isCoordRowTargetVisible() {
     return sp.getBoolean(KEY_COORD_ROW_TARGET, false);
+  }
+
+  /** Whether house numbers are drawn on the map at close zoom. Defaults to false. */
+  public boolean isHouseNumberLabelsEnabled() {
+    return sp.getBoolean(KEY_HOUSE_NUMBER_LABELS, false);
+  }
+
+  /** Edge colour of the house-number labels. Defaults to yellow. */
+  public HouseNumberEdgeColor getHouseNumberEdgeColor() {
+    return HouseNumberEdgeColor.fromPrefValue(sp.getString(KEY_HOUSE_NUMBER_EDGE_COLOR, null));
+  }
+
+  public void setHouseNumberLabelsEnabled(boolean enabled) {
+    sp.edit().putBoolean(KEY_HOUSE_NUMBER_LABELS, enabled).apply();
+  }
+
+  public void setHouseNumberEdgeColor(HouseNumberEdgeColor color) {
+    sp.edit().putString(KEY_HOUSE_NUMBER_EDGE_COLOR, color.name()).apply();
   }
 
   public void setCoordRowMapVisible(boolean visible) {

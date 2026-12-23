@@ -14,6 +14,7 @@ import com.atakmap.android.twcoord.address.AddressBundleImporter;
 import com.atakmap.android.twcoord.address.AddressDataset;
 import com.atakmap.android.twcoord.address.ConfidenceThresholds;
 import com.atakmap.android.twcoord.address.CountyActiveDataset;
+import com.atakmap.android.twcoord.address.labels.HouseNumberEdgeColor;
 import com.atakmap.android.twcoord.coord.ConversionResult;
 import com.atakmap.android.twcoord.coord.CoordinateConverter;
 import com.atakmap.android.twcoord.coord.CoordinateUnit;
@@ -123,7 +124,10 @@ public class TwCoordPreferenceFragment extends PluginPreferenceFragment
         || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_READOUT_VISIBLE.equals(key)
         || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_COORD_ROW_MAP.equals(key)
         || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_COORD_ROW_ME.equals(key)
-        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_COORD_ROW_TARGET.equals(key);
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_COORD_ROW_TARGET.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_HOUSE_NUMBER_LABELS.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_HOUSE_NUMBER_EDGE_COLOR.equals(
+            key);
   }
 
   @Override
@@ -242,9 +246,28 @@ public class TwCoordPreferenceFragment extends PluginPreferenceFragment
     Preference map = findPreference("pref_address_row_map");
     if (map != null) map.setSummary(wrapped.getString(R.string.pref_address_row_map_summary));
 
+    setTitleAndSummary(
+        "pref_house_number_labels",
+        wrapped.getString(R.string.pref_house_number_labels_title),
+        wrapped.getString(R.string.pref_house_number_labels_summary));
+
+    refreshHouseNumberEdgeColor(wrapped);
     refreshConfidencePresetSummary(wrapped);
     refreshAddressDatasetStatus(wrapped);
     refreshActiveDatasetsCategory(wrapped);
+  }
+
+  /** Keeps the edge-colour row in the selected UI language; the summary is the current colour. */
+  private void refreshHouseNumberEdgeColor(Context wrapped) {
+    setPreferenceTitle(
+        "pref_house_number_edge_color",
+        wrapped.getString(R.string.pref_house_number_edge_color_title));
+    ListPreference pref = (ListPreference) findPreference("pref_house_number_edge_color");
+    if (pref == null) return;
+    String[] entries = wrapped.getResources().getStringArray(R.array.house_number_edge_entries);
+    pref.setEntries(entries);
+    // Both arrays follow the enum order.
+    pref.setSummary(entries[HouseNumberEdgeColor.fromPrefValue(pref.getValue()).ordinal()]);
   }
 
   /**

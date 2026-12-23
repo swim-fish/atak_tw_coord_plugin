@@ -24,7 +24,7 @@
     <string name="pref_coord_unit_title">顯示座標單位</string>
     <string name="pref_coord_unit_summary">選擇 台電座標 / TWD97 / TWD67</string>
     <string name="pref_ui_language_title">介面語系</string>
-    <string name="pref_ui_language_summary">覆寫外掛的介面語系</string>
+    <string name="pref_ui_language_summary">覆寫外掛套件的介面語系</string>
 
     <string name="opt_unit_taipower">台電座標</string>
     <string name="opt_unit_twd97">TWD97 / TM2 z121</string>
@@ -36,8 +36,8 @@
     <string name="opt_lang_ja">日本語</string>
 
     <string name="pref_accuracy_header">座標精度說明</string>
-    <string name="pref_accuracy_title">Datum 位移精度</string>
-    <string name="pref_accuracy_summary">TWD97 全境誤差 &lt; 1 公尺。\n\nTWD67 典型誤差:\n• 本島:±3 至 ±5 公尺\n• 外島（澎湖 / 金門 / 馬祖）:±10 至 ±20 公尺\n\n台電座標僅本島支援；外島讀數會顯示「超出範圍」並附 WGS84 fallback line。</string>
+    <string name="pref_accuracy_title">座標基準轉換精度</string>
+    <string name="pref_accuracy_summary">TWD97 全境誤差 &lt; 1 公尺。\n\nTWD67 典型誤差:\n• 本島:±3 至 ±5 公尺\n• 外島（澎湖 / 金門 / 馬祖）:±10 至 ±20 公尺\n\n台電座標僅本島支援；外島讀數會顯示「超出範圍」並附上 WGS84 座標。</string>
 
     <!-- ============================================================
          Feature 004 — Offline Address (Settings + widget rows)
@@ -77,7 +77,7 @@
 
     <!-- Import failure messages. -->
     <string name="offline_address_error_not_openable">無法讀取資料庫。</string>
-    <string name="offline_address_error_is_zip">這是 .zip 壓縮檔。請先在電腦端解壓縮取出 .sqlite 檔案；本版外掛尚未支援自動解壓縮。</string>
+    <string name="offline_address_error_is_zip">這是 .zip 壓縮檔。請先在電腦端解壓縮取出 .sqlite 檔案；本版外掛套件尚未支援自動解壓縮。</string>
     <string name="offline_address_error_missing_metadata">找不到 metadata 資料表。</string>
     <string name="offline_address_error_missing_required_key">缺少必要的 metadata 鍵：%1$s。</string>
     <string name="offline_address_error_unsupported_schema">不支援的 schema 版本：%1$s。</string>
@@ -128,6 +128,16 @@
     <string name="pref_address_dataset_status_summary_multi_format">已啟用 %1$d 個縣市 — 點此在 TW Coordinates 管理資料</string>
 
     <!-- Feature 005 polish — 信心指示器預設。 -->
+    <string name="pref_house_number_labels_title">在地圖上顯示門牌號碼（原型）</string>
+    <string name="pref_house_number_labels_summary">地圖放大到近距離時顯示門牌號碼，需先匯入離線地址資料。號碼後的「+」表示同一位置還有其他門牌。點一下號碼可看完整地址。</string>
+    <string name="pref_house_number_edge_color_title">門牌號碼外框顏色</string>
+    <string name="opt_edge_yellow">黃色</string>
+    <string name="opt_edge_orange">橙色</string>
+    <string name="opt_edge_green">綠色</string>
+    <string name="opt_edge_cyan">青色</string>
+    <string name="opt_edge_white">白色</string>
+    <string name="opt_edge_black">黑色</string>
+    <string name="house_number_addresses_title">此處地址（%1$d 筆）</string>
     <string name="pref_address_confidence_preset_title">信心指示器</string>
     <string name="pref_address_confidence_preset_summary">當最近的紀錄距離查詢點較遠時，在地址前加上 ~ / ~~ 提示。</string>
     <string name="opt_confidence_off">關閉（不加前綴）</string>
@@ -197,14 +207,14 @@
     <string name="native_entry_address_choose_result">選擇結果</string>
     <string name="native_entry_address_loading">正在搜尋離線地址資料…</string>
     <string name="native_entry_address_reverse_loading">正在解析指定位置的地址…</string>
-    <string name="native_entry_address_unavailable">地址目前無法使用，其他座標頁籤仍可使用。</string>
+    <string name="native_entry_address_unavailable">地址目前無法使用，其他座標分頁仍可使用。</string>
     <string name="native_entry_address_read_only">地址為唯讀。</string>
     <string name="native_entry_address_disposed">地址輸入目前無法使用。</string>
     <string name="native_entry_address_manage_data">請從 TW Coordinates 管理離線地址資料。</string>
     <string name="native_entry_address_no_dataset">沒有相符的離線地址資料，請從 TW Coordinates 匯入。</string>
     <string name="native_entry_address_no_match">找不到相符地址。</string>
     <string name="native_entry_address_ambiguous">有多筆相符地址，請選擇結果。</string>
-    <string name="native_entry_address_failure">地址搜尋失敗，其他座標頁籤仍可使用。</string>
+    <string name="native_entry_address_failure">地址搜尋失敗，其他座標分頁仍可使用。</string>
     <string name="native_entry_address_unresolved">請先解析或選擇地址，再確認位置。</string>
     <string name="native_entry_address_candidates_title">地址候選結果</string>
     <string name="native_entry_address_candidate_format">%1$s · %2$s</string>

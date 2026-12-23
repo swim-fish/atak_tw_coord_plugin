@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.PriorityQueue;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Delayed;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -506,93 +507,95 @@ public final class AddressSubsystemTest {
   }
 
   @Test
-  public void onCoordAndClearRow_underConcurrentSharedLookupStress_staysConsistent()
-      throws Exception {
-    java.util.concurrent.ScheduledExecutorService realScheduler =
-        java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-    java.util.concurrent.ExecutorService lookupWorker =
-        java.util.concurrent.Executors.newSingleThreadExecutor();
-    java.util.concurrent.atomic.AtomicReference<Throwable> workerFailure =
-        new java.util.concurrent.atomic.AtomicReference<>();
-    java.util.concurrent.atomic.AtomicReference<AddressRowState> latestState =
-        new java.util.concurrent.atomic.AtomicReference<>(AddressRowState.hidden());
-
-    AddressLookupService asyncService =
-        new AddressLookupService() {
-          @Override
-          public LookupHandle forward(
-              ForwardAddressRequest request, Consumer<ForwardAddressResult> callback) {
-            return new Handle();
-          }
-
-          @Override
-          public LookupHandle reverse(
-              ReverseAddressRequest request, Consumer<ReverseAddressResult> callback) {
-            Handle handle = new Handle();
-            lookupWorker.execute(
-                () -> {
-                  try {
-                    if (handle.isCancelled()) return;
-                    DatasetIdentity ds = new DatasetIdentity("臺中市", "115-07", 3, "sha", "fixture");
-                    AddressCandidate cand =
-                        new AddressCandidate(
-                            request.identity().requestId(),
-                            "臺中市西區台灣大道二段1號",
-                            "臺中市西區台灣大道二段1號",
-                            request.queryPoint(),
-                            AddressMatchKind.PARTIAL,
-                            5.0,
-                            "臺中市",
-                            ds);
-                    callback.accept(
-                        ReverseAddressResult.found(request.identity(), request.queryPoint(), cand));
-                  } catch (Throwable t) {
-                    workerFailure.compareAndSet(null, t);
-                  }
-                });
-            return handle;
-          }
-
-          @Override
-          public AddressAvailability availability() {
-            return new AddressAvailability(Collections.singleton("臺中市"), true, 1L, false);
-          }
-
-          @Override
-          public void addAvailabilityListener(AvailabilityListener listener) {}
-
-          @Override
-          public void removeAvailabilityListener(AvailabilityListener listener) {}
-
-          @Override
-          public void close() {}
-        };
-
-    AddressSubsystem s = new AddressSubsystem(importer, factory, realScheduler, 0L, Runnable::run);
-    s.setLookupService(asyncService);
-    s.addListener((row, state) -> latestState.set(state));
+  public void clearRow_beforeSharedResultArrives_dropsLateResult() {
+    AddressSubsystem s = makeSubsystem();
+    FakeLookupService shared = new FakeLookupService();
+    s.setLookupService(shared);
     s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+    s.onCoord(AddressSubsystem.Row.MAP, 24.1, 120.6);
+    exec.advanceBy(DEBOUNCE);
 
-    try {
-      for (int i = 0; i < 150; i++) {
-        s.onCoord(AddressSubsystem.Row.MAP, 24.10 + (i * 0.001), 120.60 + (i * 0.001));
-        if (i % 5 == 0) {
-          s.clearRow(AddressSubsystem.Row.MAP);
-        }
-      }
-      s.clearRow(AddressSubsystem.Row.MAP);
-      // Wait for any previously queued background tasks to drain.
-      java.util.concurrent.CountDownLatch drained = new java.util.concurrent.CountDownLatch(1);
-      realScheduler.execute(() -> lookupWorker.execute(drained::countDown));
-      assertThat(drained.await(5, TimeUnit.SECONDS)).isTrue();
+    s.clearRow(AddressSubsystem.Row.MAP);
+    shared.complete("stale address");
 
-      assertThat(workerFailure.get()).isNull();
-      assertThat(latestState.get().isHidden()).isTrue();
-    } finally {
-      s.close();
-      lookupWorker.shutdownNow();
-      realScheduler.shutdownNow();
-    }
+    assertThat(shared.lastHandle.isCancelled()).isTrue();
+    assertThat(lastEmissionFor(AddressSubsystem.Row.MAP).isHidden()).isTrue();
+    s.close();
+  }
+
+  /**
+   * The UI thread clears the row while the worker is still inside {@code reverse()}, before the
+   * handle is registered. The clear must not block on the submission, and the handle that comes
+   * back afterwards must be cancelled.
+   */
+  @Test
+  public void clearRow_whileSharedLookupIsBeingSubmitted_cancelsReturnedHandle() throws Exception {
+    CountDownLatch submitting = new CountDownLatch(1);
+    CountDownLatch cleared = new CountDownLatch(1);
+    AtomicBoolean clearedDuringSubmission = new AtomicBoolean();
+    FakeLookupService shared = new FakeLookupService();
+    shared.duringReverse =
+        () -> {
+          submitting.countDown();
+          try {
+            clearedDuringSubmission.set(cleared.await(5, TimeUnit.SECONDS));
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        };
+    AddressSubsystem s = makeSubsystem();
+    s.setLookupService(shared);
+    s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+    s.onCoord(AddressSubsystem.Row.MAP, 24.1, 120.6);
+
+    Thread worker = new Thread(() -> exec.advanceBy(DEBOUNCE), "test-lookup-worker");
+    worker.start();
+    assertThat(submitting.await(5, TimeUnit.SECONDS)).isTrue();
+    s.clearRow(AddressSubsystem.Row.MAP);
+    cleared.countDown();
+    worker.join(10_000L);
+
+    assertThat(worker.isAlive()).isFalse();
+    assertThat(clearedDuringSubmission.get())
+        .as("clearRow must not wait for the submission to finish")
+        .isTrue();
+    assertThat(shared.lastHandle.isCancelled()).isTrue();
+    shared.complete("stale address");
+    assertThat(lastEmissionFor(AddressSubsystem.Row.MAP).isHidden()).isTrue();
+    s.close();
+  }
+
+  @Test
+  public void olderSharedFailure_afterNewerLookupStarted_doesNotDisturbNewerLookup() {
+    AddressSubsystem s = makeSubsystem();
+    FakeLookupService shared = new FakeLookupService();
+    s.setLookupService(shared);
+    s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+    s.onCoord(AddressSubsystem.Row.MAP, 24.1, 120.6);
+    exec.advanceBy(DEBOUNCE);
+    ReverseAddressRequest olderRequest = shared.lastRequest;
+    Consumer<ReverseAddressResult> olderCallback = shared.callback;
+    s.onCoord(AddressSubsystem.Row.MAP, 24.2, 120.7);
+    exec.advanceBy(DEBOUNCE);
+    ReverseAddressRequest newerRequest = shared.lastRequest;
+
+    olderCallback.accept(
+        ReverseAddressResult.failure(
+            olderRequest.identity(),
+            olderRequest.queryPoint(),
+            new IllegalStateException("late failure")));
+    assertThat(lastEmissionFor(AddressSubsystem.Row.MAP).isLoading()).isTrue();
+
+    shared.complete("newer address");
+    AddressRowState state = lastEmissionFor(AddressSubsystem.Row.MAP);
+    assertThat(state.isText()).isTrue();
+    assertThat(((AddressRowState.Text) state).value()).contains("newer address");
+
+    // The older failure must not have cleared the newer coordinate's dedup record.
+    s.onCoord(AddressSubsystem.Row.MAP, 24.2, 120.7);
+    exec.advanceBy(DEBOUNCE);
+    assertThat(shared.lastRequest).isSameAs(newerRequest);
+    s.close();
   }
 
   // ----------------------------------------------------------------------
@@ -619,6 +622,7 @@ public final class AddressSubsystemTest {
     ReverseAddressRequest lastRequest;
     Consumer<ReverseAddressResult> callback;
     Handle lastHandle;
+    Runnable duringReverse = () -> {};
 
     @Override
     public LookupHandle forward(
@@ -632,6 +636,7 @@ public final class AddressSubsystemTest {
       this.lastRequest = request;
       this.callback = callback;
       this.lastHandle = new Handle();
+      duringReverse.run();
       return lastHandle;
     }
 

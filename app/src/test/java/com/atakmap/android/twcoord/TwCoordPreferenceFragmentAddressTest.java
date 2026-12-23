@@ -215,6 +215,10 @@ public final class TwCoordPreferenceFragmentAddressTest {
   public void isPluginPreferenceKey_filtersUnrelatedAtakKeys() {
     assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("pref_coord_unit")).isTrue();
     assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("pref_address_row_map")).isTrue();
+    assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("pref_house_number_labels"))
+        .isTrue();
+    assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("pref_house_number_edge_color"))
+        .isTrue();
     assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("pref_readout_visible")).isTrue();
     assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("atak_unrelated_key")).isFalse();
   }

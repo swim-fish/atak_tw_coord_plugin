@@ -182,6 +182,16 @@
          Summary is overridden at runtime by TwCoordPreferenceFragment with a live preview
          (preset label + the m / m threshold pair). The default below is only seen on first
          render before refreshAllSummaries() lands. -->
+    <string name="pref_house_number_labels_title">Show house numbers on map (prototype)</string>
+    <string name="pref_house_number_labels_summary">Shows house numbers when the map is zoomed in close. Needs offline address data. A + after the number means more numbers at the same position. Tap a number for the full address.</string>
+    <string name="pref_house_number_edge_color_title">House number outline color</string>
+    <string name="opt_edge_yellow">Yellow</string>
+    <string name="opt_edge_orange">Orange</string>
+    <string name="opt_edge_green">Green</string>
+    <string name="opt_edge_cyan">Cyan</string>
+    <string name="opt_edge_white">White</string>
+    <string name="opt_edge_black">Black</string>
+    <string name="house_number_addresses_title">Addresses here (%1$d)</string>
     <string name="pref_address_confidence_preset_title">Confidence indicator</string>
     <string name="pref_address_confidence_preset_summary">Prefix the address with ~ / ~~ when the nearest record is far from the query point.</string>
 

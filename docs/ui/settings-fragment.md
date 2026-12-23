@@ -171,6 +171,8 @@ dynamically-populated per-county list.
 | `pref_address_row_me`                | `SwitchPreference`                      | `false`  | per-row address gate, ME                                                           |
 | `pref_address_row_target`            | `SwitchPreference`                      | `false`  | per-row address gate, TGT                                                          |
 | `pref_address_row_map`               | `SwitchPreference`                      | `false`  | per-row address gate, MAP                                                          |
+| `pref_house_number_labels`           | `SwitchPreference`                      | `false`  | prototype — draws house numbers on the map at 0.25 m/px and closer; tapping one lists the full addresses |
+| `pref_house_number_edge_color`       | `com.atakmap.android.gui.PanListPreference` | `YELLOW` | text outline colour (`HouseNumberEdgeColor`: YELLOW / ORANGE / GREEN / CYAN / WHITE / BLACK) |
 | `pref_address_confidence_preset`     | `com.atakmap.android.gui.PanListPreference` | `TIGHT`  | T042 polish — selects `ConfidenceThresholds` (OFF / TIGHT / STANDARD / LOOSE) |
 | `pref_address_dataset_status`        | `Preference` (row)                      | n/a      | summary surfaces dataset presence (truth table below)                              |
 | `pref_address_active_datasets`       | `PreferenceCategory` (programmatic)     | n/a      | T042 — one child `Preference` per active county (county name + `<date> · <N> rows`) |

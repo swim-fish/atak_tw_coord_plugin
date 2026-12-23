@@ -47,6 +47,65 @@
         android:layout_marginBottom="10dp"
         android:text="@string/offline_address_button_settings" />
 
+    <!-- House-number labels: switch + outline-colour swatches. Outside State A/B so it is always
+         reachable; HouseNumberControls shows it and adds one swatch per colour. -->
+    <LinearLayout
+        android:id="@+id/house_number_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@drawable/oa_usage_card_bg"
+        android:paddingStart="13dp"
+        android:paddingEnd="13dp"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone">
+
+        <Switch
+            android:id="@+id/house_number_switch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/pref_house_number_labels_title"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <LinearLayout
+            android:id="@+id/house_number_color_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="8dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/pref_house_number_edge_color_title"
+                    android:textColor="#BFBFBF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/house_number_color_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/house_number_swatches"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- Import-in-progress card: title + progress bar + % text (replaces the old
          plain progress row). The receiver toggles _card visibility and sets the
          _bar to determinate/indeterminate per stage. -->

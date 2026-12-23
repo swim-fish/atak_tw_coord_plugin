@@ -197,6 +197,25 @@ public final class FallbackSqliteFactory implements AddressDatabaseFacade.Factor
     }
 
     @Override
+    public java.util.List<HouseNumberPoint> houseNumbersIn(
+        double south, double west, double north, double east, int limit) {
+      if (limit <= 0) return java.util.Collections.emptyList();
+      java.util.List<HouseNumberPoint> result = new java.util.ArrayList<>();
+      try (android.database.Cursor c =
+          db.rawQuery(
+              HouseNumberQuery.SQL, HouseNumberQuery.args(south, west, north, east, limit))) {
+        while (c.moveToNext()) {
+          result.add(
+              new HouseNumberPoint(c.getDouble(0), c.getDouble(1), c.getString(2), c.getString(3)));
+        }
+      } catch (Throwable t) {
+        Log.w(TAG, "houseNumbersIn threw", t);
+        return java.util.Collections.emptyList();
+      }
+      return result;
+    }
+
+    @Override
     public java.util.List<String> localities(int limit) {
       if (limit <= 0) return java.util.Collections.emptyList();
       java.util.List<String> result = new java.util.ArrayList<>();

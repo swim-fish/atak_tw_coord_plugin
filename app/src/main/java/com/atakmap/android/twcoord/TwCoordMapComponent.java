@@ -114,6 +114,9 @@ public class TwCoordMapComponent extends AbstractMapComponent {
   private com.atakmap.android.twcoord.address.BatchImportCoordinator addressCoordinator;
   private com.atakmap.android.twcoord.address.lookup.AddressLookupService addressLookupService;
 
+  // Prototype: house numbers drawn on the map at close zoom.
+  private com.atakmap.android.twcoord.address.labels.HouseNumberLabelLayer houseNumberLabels;
+
   // Township boundary layer retained for county-scoped widget reverse lookup.
   private com.atakmap.android.twcoord.address.boundary.TownshipBoundaryFacade addressBoundaryFacade;
 
@@ -177,7 +180,20 @@ public class TwCoordMapComponent extends AbstractMapComponent {
             } catch (Throwable t) {
               android.util.Log.w("TwCoordMapComponent", "coalesced renderMapCentre threw", t);
             }
+            refreshHouseNumberLabels();
           });
+    }
+  }
+
+  /** Applies the label switch and tells the layer about the current view. UI thread only. */
+  private void refreshHouseNumberLabels() {
+    if (houseNumberLabels == null || prefs == null) return;
+    try {
+      houseNumberLabels.setEnabled(prefs.isHouseNumberLabelsEnabled());
+      houseNumberLabels.setEdgeColor(prefs.getHouseNumberEdgeColor());
+      houseNumberLabels.onViewChanged();
+    } catch (Throwable t) {
+      android.util.Log.w("TwCoordMapComponent", "house-number labels refresh threw", t);
     }
   }
 
@@ -225,6 +241,27 @@ public class TwCoordMapComponent extends AbstractMapComponent {
    */
   private final MapEventDispatcher.MapEventDispatchListener mapClickListener =
       event -> clearSelectedTarget();
+
+  /** Tapping a house-number label lists the full addresses at that position. */
+  private final MapEventDispatcher.MapEventDispatchListener houseNumberTapListener =
+      event -> {
+        MapView view = mapView;
+        android.graphics.PointF point = event.getPointF();
+        if (view == null || point == null || houseNumberLabels == null) return;
+        try {
+          java.util.List<String> addresses = houseNumberLabels.addressesAt(point.x, point.y);
+          if (addresses.isEmpty() || localisedPluginContext == null) return;
+          new android.app.AlertDialog.Builder(view.getContext())
+              .setTitle(
+                  localisedPluginContext.getString(
+                      R.string.house_number_addresses_title, addresses.size()))
+              .setItems(addresses.toArray(new String[0]), null)
+              .setPositiveButton(android.R.string.ok, null)
+              .show();
+        } catch (RuntimeException e) {
+          android.util.Log.w("TwCoordMapComponent", "house-number tap failed", e);
+        }
+      };
 
   /**
    * Marker radial menus replace ATAK's active MAP_CLICK listener stack. Mirror the native selected
@@ -308,6 +345,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         // Repaint every row with the new unit / language, and re-feed the address subsystem so
         // an address switch turned on (or a readout turned back on) applies immediately.
         renderMapCentre();
+        refreshHouseNumberLabels();
         renderMeFromLastKnown();
         PointMapItem target = lastClickedTarget != null ? lastClickedTarget.get() : null;
         if (target != null) {
@@ -451,6 +489,8 @@ public class TwCoordMapComponent extends AbstractMapComponent {
     view.getMapEventDispatcher()
         .addMapEventListener(MapEvent.ITEM_CONFIRMED_CLICK, targetClickListener);
     view.getMapEventDispatcher().addMapEventListener(MapEvent.MAP_CLICK, mapClickListener);
+    view.getMapEventDispatcher()
+        .addMapEventListener(MapEvent.MAP_CONFIRMED_CLICK, houseNumberTapListener);
     AtakBroadcast.DocumentedIntentFilter targetDismissFilter =
         new AtakBroadcast.DocumentedIntentFilter();
     targetDismissFilter.addAction(ACTION_HIDE_DETAILS);
@@ -564,6 +604,9 @@ public class TwCoordMapComponent extends AbstractMapComponent {
             addressImporter, primaryFactory, fallbackSupplier, addressFileSystem);
     addressRegistry.initFromDisk();
     addressSubsystem.setRegistry(addressRegistry);
+    houseNumberLabels =
+        new com.atakmap.android.twcoord.address.labels.HouseNumberLabelLayer(view, addressRegistry);
+    refreshHouseNumberLabels();
 
     // Mount the township boundary layer and bind it to county-scoped widget reverse lookup. A
     // missing boundary remains non-fatal; a later import is picked up without an ATAK restart.
@@ -644,6 +687,8 @@ public class TwCoordMapComponent extends AbstractMapComponent {
           } catch (Throwable t) {
             android.util.Log.w("TwCoordMapComponent", "registry listener threw", t);
           }
+          // Fires on the import thread; reload labels for the new dataset on the UI thread.
+          scheduleMapCentreRefresh();
         });
 
     addressCoordinator =
@@ -665,6 +710,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
       addressReceiver.setRegistry(addressRegistry);
       // Feature 007 US3 — supply the FileSystem so the page can show per-county + _boundary sizes.
       addressReceiver.setFileSystem(addressFileSystem);
+      addressReceiver.setPreferenceStore(prefs);
     }
 
     addressSubsystem.addListener(
@@ -842,6 +888,14 @@ public class TwCoordMapComponent extends AbstractMapComponent {
       }
       addressLookupService = null;
     }
+    if (houseNumberLabels != null) {
+      try {
+        houseNumberLabels.close();
+      } catch (RuntimeException e) {
+        android.util.Log.w("TwCoordMapComponent", "house-number labels close failed", e);
+      }
+      houseNumberLabels = null;
+    }
     // Registry close waits for leased reads and closes each surviving facade exactly once.
     if (addressRegistry != null) {
       try {
@@ -874,6 +928,8 @@ public class TwCoordMapComponent extends AbstractMapComponent {
       view.getMapEventDispatcher()
           .removeMapEventListener(MapEvent.ITEM_CONFIRMED_CLICK, targetClickListener);
       view.getMapEventDispatcher().removeMapEventListener(MapEvent.MAP_CLICK, mapClickListener);
+      view.getMapEventDispatcher()
+          .removeMapEventListener(MapEvent.MAP_CONFIRMED_CLICK, houseNumberTapListener);
       Marker selfNow = view.getSelfMarker();
       if (selfNow != null) {
         selfNow.removeOnPointChangedListener(selfPointListener);

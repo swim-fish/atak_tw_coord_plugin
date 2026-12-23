@@ -22,8 +22,10 @@ import com.atakmap.android.dropdown.DropDownReceiver;
 import com.atakmap.android.gui.ImportFileBrowserDialog;
 import com.atakmap.android.ipc.AtakBroadcast;
 import com.atakmap.android.maps.MapView;
+import com.atakmap.android.twcoord.address.labels.HouseNumberControls;
 import com.atakmap.android.twcoord.coord.ByteCountFormatter;
 import com.atakmap.android.twcoord.plugin.R;
+import com.atakmap.android.twcoord.prefs.PreferenceStore;
 import com.atakmap.coremap.log.Log;
 import java.io.File;
 import java.io.FileInputStream;
@@ -294,7 +296,9 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
       Context current = safeGet(contextSupplier);
       if (current != null && current != pluginContext) {
         inflate();
+        safeRun(this::createHouseNumberControls);
       }
+      if (houseNumberControls != null) safeRun(houseNumberControls::refresh);
       bindFromActiveDataset();
       showDropDown(view, HALF_WIDTH, FULL_HEIGHT, FULL_WIDTH, HALF_HEIGHT, this);
     } catch (Throwable t) {
@@ -367,6 +371,20 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
    * still works against the legacy offline_address_page.xml that doesn't have the container.
    */
   private android.widget.LinearLayout countyList;
+
+  // Bound after ctor; while null the house-number card stays hidden.
+  private PreferenceStore prefs;
+  private HouseNumberControls houseNumberControls;
+
+  public void setPreferenceStore(PreferenceStore prefs) {
+    this.prefs = prefs;
+    safeRun(this::createHouseNumberControls);
+  }
+
+  private void createHouseNumberControls() {
+    houseNumberControls =
+        prefs == null ? null : new HouseNumberControls(view, pluginContext, prefs);
+  }
 
   private void bindFromActiveDataset() {
     if (registry != null) {

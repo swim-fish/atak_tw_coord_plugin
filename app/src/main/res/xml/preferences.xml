@@ -124,6 +124,22 @@
         android:key="pref_address_header_key"
         android:title="@string/pref_address_header"/>
 
+    <SwitchPreference
+        android:layout="@layout/pref_item"
+        android:key="pref_house_number_labels"
+        android:title="@string/pref_house_number_labels_title"
+        android:summary="@string/pref_house_number_labels_summary"
+        android:defaultValue="false"/>
+
+    <com.atakmap.android.gui.PanListPreference
+        android:layout="@layout/pref_item"
+        android:key="pref_house_number_edge_color"
+        android:title="@string/pref_house_number_edge_color_title"
+        android:dialogTitle="@string/pref_house_number_edge_color_title"
+        android:entries="@array/house_number_edge_entries"
+        android:entryValues="@array/house_number_edge_values"
+        android:defaultValue="YELLOW"/>
+
     <!-- Feature 005 polish — confidence-indicator preset for the tilde marker prefixed onto
          the address text. Defaults to TIGHT to preserve the 2026-05-27 device-verified 20/100 m
          behaviour for installs that upgrade without touching settings. -->
