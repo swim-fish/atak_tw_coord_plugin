@@ -93,6 +93,7 @@ their resulting work meets the significance test above.
 
 | ADR | Status | Relationship |
 |-----|--------|--------------|
+| ADR-0030 | Accepted | PDF user manuals built into the APK by TPP; `docs/user_manual/` is kept in the TPP source zip |
 | ADR-0029 | Accepted | One non-null native Auto Fill refreshes Taipower, TWD97, TWD67, and Address; partially supersedes ADR-0023 Auto Fill scope |
 | ADR-0028 | Accepted | A-H east-west and A-E north-south Taipower 100 m subgrid ranges; partially supersedes ADR-0001 range assumption |
 | ADR-0027 | Accepted | Chunghwa Post ordering-only catalog intersected with active imported address data |

@@ -82,6 +82,9 @@ allprojects {
     }
 }
 
+// Builds docs/user_manual into the app assets, only on the TAK pipeline (ATAK_CI=1).
+apply from: "../gradle/typst.gradle"
+
 def supportedFlavors = [
         [name: 'civ', default: true],
 ]

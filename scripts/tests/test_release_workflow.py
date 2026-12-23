@@ -72,6 +72,23 @@ class ArchiveSafetyTest(unittest.TestCase):
             result = self.tpp.verify_sensitive_content(archive)
             self.assertEqual(self.tpp.Check.PASS, result.status)
 
+    def test_only_the_user_manual_is_kept_from_docs(self):
+        self.assertFalse(self.tpp._is_excluded("docs/user_manual/usermanual.typ"))
+        self.assertTrue(self.tpp._is_excluded("docs/user-guide.md"))
+        self.assertTrue(self.tpp._is_excluded("docs/user_manual_notes.md"))
+        self.assertTrue(self.tpp._is_excluded("docs/images/01-x.jpg"))
+
+    def test_archive_args_exclude_docs_children_but_not_the_manual(self):
+        listing = "docs/README.md\0docs/images\0docs/user_manual\0"
+        completed = subprocess.CompletedProcess([], 0, stdout=listing.encode())
+        with mock.patch.object(self.tpp.subprocess, "run", return_value=completed):
+            args = self.tpp.git_archive_args("HEAD", "root")
+        self.assertIn(":(exclude,top)docs/README.md", args)
+        self.assertIn(":(exclude,top)docs/images", args)
+        self.assertNotIn(":(exclude,top)docs/**", args)
+        self.assertFalse([a for a in args if "user_manual" in a])
+        self.assertIn(":(exclude,top)scripts/**", args)
+
     def test_source_provenance_round_trip(self):
         stage = load_script("stage-tpp-release.py")
         with tempfile.TemporaryDirectory() as temp:
@@ -119,34 +136,60 @@ class StageReleaseTest(unittest.TestCase):
         cls.stage = load_script("stage-tpp-release.py")
         cls.tpp = load_script("build-tpp-source-zip.py")
 
-    def test_unverifiable_signer_leaves_no_partial_staging_directory(self):
+    def stage_bundle(self, temp_path, apk_files, signer):
+        """Run the staging script on a fake TPP bundle whose APK holds apk_files."""
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
                               capture_output=True, text=True, check=True).stdout.strip()
-        with tempfile.TemporaryDirectory() as temp:
-            temp_path = Path(temp)
-            source = temp_path / "source.zip"
-            with zipfile.ZipFile(source, "w") as output:
-                output.writestr("root/settings.gradle", "")
-            version = self.stage.read_plugin_version(ROOT)
-            self.tpp.add_source_provenance(source, "root", version, head)
+        source = temp_path / "source.zip"
+        with zipfile.ZipFile(source, "w") as output:
+            output.writestr("root/settings.gradle", "")
+        version = self.stage.read_plugin_version(ROOT)
+        self.tpp.add_source_provenance(source, "root", version, head)
 
-            bundle = temp_path / "response.zip"
-            entries = {
-                f"ATAK-Plugin-x-{version}--5.5.0-civ-release-unsigned.apk": b"not an apk",
-                "civRelease-app-mapping.txt": b"mapping",
-                "fortify_scan_results.pdf": b"pdf",
-                "bom.json": b"{}",
-            }
-            with zipfile.ZipFile(bundle, "w") as output:
-                for name, data in entries.items():
-                    output.writestr(name, data)
-            destination = temp_path / "stage"
-            argv = ["stage-tpp-release.py", str(bundle), "--source-zip",
-                    str(source), "--out", str(destination)]
-            with mock.patch.object(sys, "argv", argv), \
-                    mock.patch.object(self.stage, "verify_signer", return_value=None):
-                self.assertEqual(1, self.stage.main())
+        apk = temp_path / "plugin.apk"
+        with zipfile.ZipFile(apk, "w") as output:
+            for name, data in apk_files.items():
+                output.writestr(name, data)
+        bundle = temp_path / "response.zip"
+        entries = {
+            f"ATAK-Plugin-x-{version}--5.5.0-civ-release-unsigned.apk": apk.read_bytes(),
+            "civRelease-app-mapping.txt": b"mapping",
+            "fortify_scan_results.pdf": b"pdf",
+            "bom.json": b"{}",
+        }
+        with zipfile.ZipFile(bundle, "w") as output:
+            for name, data in entries.items():
+                output.writestr(name, data)
+        destination = temp_path / "stage"
+        argv = ["stage-tpp-release.py", str(bundle), "--source-zip",
+                str(source), "--out", str(destination)]
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(self.stage, "verify_signer", return_value=signer):
+            return self.stage.main(), destination, version
+
+    def test_unverifiable_signer_leaves_no_partial_staging_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result, destination, _ = self.stage_bundle(Path(temp), {}, None)
+            self.assertEqual(1, result)
             self.assertFalse(destination.exists())
+
+    def test_apk_without_both_manuals_is_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result, destination, _ = self.stage_bundle(
+                Path(temp), {"assets/usermanual.pdf": b"en"},
+                self.stage.EXPECTED_SIGNER_SHA256)
+            self.assertEqual(1, result)
+            self.assertFalse(destination.exists())
+
+    def test_manuals_are_staged_from_the_apk(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result, destination, version = self.stage_bundle(
+                Path(temp),
+                {"assets/usermanual.pdf": b"en", "assets/usermanual-zh.pdf": b"zh"},
+                self.stage.EXPECTED_SIGNER_SHA256)
+            self.assertEqual(0, result)
+            self.assertEqual(b"en", (destination / f"usermanual-v{version}.pdf").read_bytes())
+            self.assertEqual(b"zh", (destination / f"usermanual-zh-v{version}.pdf").read_bytes())
 
 
 if __name__ == "__main__":

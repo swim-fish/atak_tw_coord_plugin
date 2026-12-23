@@ -46,6 +46,9 @@ key.jks
 # Generated proguard repackage instruction (rewritten on every build)
 app/proguard-gradle-repackage.txt
 
+# User manuals built from docs/user_manual by gradle/typst.gradle on the TAK pipeline
+app/src/main/assets/usermanual*.pdf
+
 # takdev-plugin temp dir (generated each build, git-status noise)
 .takdev/
 

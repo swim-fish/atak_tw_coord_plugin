@@ -19,10 +19,11 @@ naming convention, drops everything else, and prints the ready-to-run
     python scripts/stage-tpp-release.py <bundle.zip> --version 1.2.0 \
         --atak-display 5.5+ --public-name TWCoord
 
-What it produces in dist/release-v<VERSION>/ (6 assets):
+What it produces in dist/release-v<VERSION>/:
 
     ATAK-Plugin-<PUBLIC_NAME>-v<VERSION>-ATAK-<ATAK_DISPLAY>.apk   (from *-unsigned.apk)
     mapping-v<VERSION>.txt                                          (from civRelease-app-mapping.txt)
+    usermanual-v<VERSION>.pdf, usermanual-zh-v<VERSION>.pdf        (assets/usermanual*.pdf inside that APK)
     security-scan-v<VERSION>.pdf                                    (from fortify_scan_results.pdf)
     sbom-v<VERSION>.cdx.json                                       (from bom.json, CycloneDX SBOM)
     dependency-check-v<VERSION>.html                               (optional; older TPP bundles only)
@@ -166,6 +167,17 @@ def read_source_provenance(source_zip: Path) -> dict[str, object]:
             raise ValueError("source archive must contain exactly one "
                              "TPP_SOURCE_PROVENANCE.json")
         return json.loads(archive.read(matches[0]).decode("utf-8"))
+
+
+# The user manuals TPP builds into the APK (gradle/typst.gradle); both must be there.
+REQUIRED_MANUALS = ("assets/usermanual.pdf", "assets/usermanual-zh.pdf")
+
+
+def read_manuals(apk: Path) -> dict[str, bytes]:
+    """Every assets/usermanual*.pdf in the APK, keyed by its path there."""
+    with zipfile.ZipFile(apk, "r") as archive:
+        return {name: archive.read(name) for name in archive.namelist()
+                if re.fullmatch(r"assets/usermanual[^/]*\.pdf", name)}
 
 
 def verify_signer(apk: Path) -> Optional[str]:
@@ -318,6 +330,7 @@ def main() -> int:
             apk_preflight.write_bytes(archive.read(apk_src))
         apk_sha = sha256_file(apk_preflight)
         signer = verify_signer(apk_preflight)
+        manuals = read_manuals(apk_preflight) if signer == EXPECTED_SIGNER_SHA256 else {}
 
     print("--- APK integrity preflight ---")
     print(f"  file:    {apk_name}")
@@ -332,6 +345,11 @@ def main() -> int:
         print("           A changed signer forces every end user to uninstall before updating.")
         return 1
     print(f"  signer:  ✓ TAK Untrusted Plugin Release cert ({signer[:16]}…)")
+    absent = [m for m in REQUIRED_MANUALS if m not in manuals]
+    if absent:
+        print(f"  manuals: ✗ missing from the APK: {', '.join(absent)}")
+        return 1
+    print(f"  manuals: ✓ {', '.join(sorted(Path(m).name for m in manuals))}")
     print()
 
     # --- extract + rename the essentials, drop the rest ---
@@ -342,6 +360,14 @@ def main() -> int:
             data = z.read(src)
             (out_dir / dst).write_bytes(data)
             print(f"  [keep] {Path(src).name:<48} -> {dst}  ({len(data):,} B)")
+
+    # The manuals as built into the released APK, so the download matches what ATAK holds.
+    manual_names = []
+    for src in sorted(manuals):
+        dst = f"{Path(src).stem}-v{version}.pdf"
+        (out_dir / dst).write_bytes(manuals[src])
+        manual_names.append(dst)
+        print(f"  [keep] {'<APK>/' + src:<48} -> {dst}  ({len(manuals[src]):,} B)")
 
     kept_srcs = {src for _, src, _ in plan}
     dropped = [Path(n).name for n in entries if n not in kept_srcs]
@@ -374,7 +400,7 @@ def main() -> int:
     print(f"  provenance: {provenance_name}")
 
     # --- ready-to-run gh release create ---
-    assets = [dst for _, _, dst in plan] + [src_dst.name, provenance_name]
+    assets = [dst for _, _, dst in plan] + manual_names + [src_dst.name, provenance_name]
     print()
     print("--- Next: GitHub Release (ADR-0013 Stage 6) ---")
     print(f"  Staged {len(assets)} assets in {out_dir}")

@@ -48,15 +48,10 @@ EXCLUDE_PREFIXES: tuple[str, ...] = (
     ".claude/",
     ".codex/",
     ".specify/",
-    # All documentation. TPP only ever runs `assembleCivRelease`, which reads
-    # nothing under docs/. The zip we attach to the GitHub Release as
-    # `source-archive-vX.Y.Z.zip` is purely the *TPP build input* — it is NOT
-    # the authoritative source snapshot, because GitHub already auto-attaches a
-    # full "Source code (zip)" at the tag and the git tag itself carries
-    # everything (ADRs, user-guide, research). So docs add provenance value
-    # nowhere the zip is consumed; dropping the whole tree (this supersedes the
-    # earlier docs/images/-only rule) keeps the upload at the code+config
-    # baseline.
+    # Documentation, except docs/user_manual (see KEEP_PREFIXES). TPP only ever
+    # runs `assembleCivRelease`, and gradle/typst.gradle reads nothing else under
+    # docs/. The zip is purely the *TPP build input*: the git tag and GitHub's
+    # auto-attached "Source code (zip)" carry the ADRs, guides and research.
     "docs/",
     # Test sources + their fixtures. `assembleCivRelease` compiles only the
     # main sourceSet — it never builds src/test or src/androidTest (spotless is
@@ -80,6 +75,11 @@ EXCLUDE_PREFIXES: tuple[str, ...] = (
     "specs/",
     "scripts/",
     "test-data/",
+)
+# Kept although an excluded prefix covers it: gradle/typst.gradle compiles the
+# user manuals from here into the APK (ADR-0030).
+KEEP_PREFIXES: tuple[str, ...] = (
+    "docs/user_manual/",
 )
 EXCLUDE_EXACT: frozenset[str] = frozenset({
     "AGENTS.md",
@@ -110,6 +110,13 @@ REQUIRED_BUILD_INPUTS: tuple[tuple[str, str], ...] = (
     ("file", "app/proguard-gradle.txt"),
     ("glob", "app/src/main/java/"),
     ("glob", "app/src/main/res/"),
+    ("file", "gradle/typst.gradle"),
+    ("file", "docs/user_manual/usermanual.typ"),
+    ("file", "docs/user_manual/usermanual-zh.typ"),
+    ("file", "docs/user_manual/formatting.typ"),
+    ("file", "docs/user_manual/img/en/marks.json"),
+    ("file", "docs/user_manual/img/zh/marks.json"),
+    ("glob", "docs/user_manual/fonts/"),
 )
 
 # Known-safe references to an excluded path from an active gradle file. These
@@ -358,15 +365,15 @@ def check_ndk_version(root: Path) -> Check:
 def _is_excluded(path: str) -> bool:
     """Mirror the strip_dev_tooling() filter: would this repo-relative path be
     dropped from the zip?"""
-    return path in EXCLUDE_EXACT or any(path.startswith(p) for p in EXCLUDE_PREFIXES)
+    if path.startswith(KEEP_PREFIXES):
+        return False
+    return path in EXCLUDE_EXACT or path.startswith(EXCLUDE_PREFIXES)
 
 
 def _active_gradle_files(root: Path) -> list[str]:
     """The gradle files actually evaluated by the build: the always-active trio
-    plus anything they `apply from`. typst.gradle is deliberately NOT here —
-    nothing applies it, so its docs/ reference can't affect assembleCivRelease.
-    If someone later applies it, it gets pulled in and its references are then
-    scrutinised — which is exactly what we want."""
+    plus anything they `apply from`, such as gradle/typst.gradle, whose
+    docs/user_manual reference is covered by KEEP_PREFIXES."""
     seen: list[str] = [rel for rel in ("settings.gradle", "build.gradle", "app/build.gradle")
                        if (root / rel).is_file()]
     i = 0
@@ -425,6 +432,9 @@ def check_no_build_wiring_into_excluded(root: Path) -> Check:
                 if (rel, token) in GRADLE_REF_ALLOWLIST:
                     continue
                 for lineno, line in enumerate(lines, 1):
+                    # Kept paths, with or without their trailing slash, are in the zip.
+                    for kept in KEEP_PREFIXES:
+                        line = re.sub(re.escape(kept.rstrip("/")) + r"(?![\w-])", "", line)
                     if token in line:
                         offenders.append(f"{rel}:{lineno} → '{token}' (excluded by '{prefix}')")
     if offenders:
@@ -517,6 +527,17 @@ def repo_name(root: Path) -> str:
     return root.name
 
 
+def excluded_children(ref: str, prefix: str) -> list[str]:
+    """Direct children of an excluded folder at `ref` that hold no kept path."""
+    listing = subprocess.run(
+        ["git", "ls-tree", "-z", "--name-only", "--full-tree", ref, prefix],
+        cwd=Path(__file__).resolve().parent, capture_output=True, check=True)
+    children = [c for c in listing.stdout.decode("utf-8").split("\0") if c]
+    return [c for c in children
+            if not any((c + "/").startswith(kept) or kept.startswith(c + "/")
+                       for kept in KEEP_PREFIXES)]
+
+
 def git_archive_args(ref: str, prefix: str) -> list[str]:
     """Build a git-archive command that omits excluded paths up front.
 
@@ -529,7 +550,13 @@ def git_archive_args(ref: str, prefix: str) -> list[str]:
     future build input that genuinely needs it.
     """
     args = ["git", "archive", ref, "--format=zip", f"--prefix={prefix}/", "--", "."]
-    args.extend(f":(exclude,top){path}**" for path in EXCLUDE_PREFIXES)
+    args.extend(f":(exclude,top){path}**" for path in EXCLUDE_PREFIXES
+                if not any(kept.startswith(path) for kept in KEEP_PREFIXES))
+    # A pathspec cannot re-include, so where a kept folder sits inside an excluded
+    # one, exclude that folder's other children by name.
+    for path in EXCLUDE_PREFIXES:
+        if any(kept.startswith(path) for kept in KEEP_PREFIXES):
+            args.extend(f":(exclude,top){child}" for child in excluded_children(ref, path))
     args.extend(f":(exclude,top){path}" for path in sorted(EXCLUDE_EXACT))
     return args
 
@@ -562,8 +589,7 @@ def strip_dev_tooling(src: Path, dst: Path, prefix: str) -> tuple[int, int]:
             inside = info.filename
             if inside.startswith(prefix + "/"):
                 inside = inside[len(prefix) + 1:]
-            if inside in EXCLUDE_EXACT or any(
-                    inside.startswith(p) for p in EXCLUDE_PREFIXES):
+            if _is_excluded(inside):
                 dropped += 1
                 continue
             with zin.open(info) as f:

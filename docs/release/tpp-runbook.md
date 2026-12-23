@@ -7,7 +7,9 @@ ADR-0013 is historical background.
 ## 1. Freeze the candidate
 
 1. Select the new semantic version and update `ext.PLUGIN_VERSION` in
-   `app/build.gradle`, `CHANGELOG.md`, and both user manuals.
+   `app/build.gradle`, `CHANGELOG.md`, both user guides, and both PDF manual
+   sources (`docs/user_manual/usermanual.typ` and `usermanual-zh.typ`).
+   Section 1.1 tells how to change the PDF manuals.
 2. Complete review and commit the candidate. Do not build the TPP archive from
    an uncommitted version bump.
 3. Run:
@@ -22,6 +24,25 @@ The preflight must identify the exact full commit SHA. A Gradle or TPP build is
 not evidence for a pending physical-device `[RELEASE-GATE]`. Source ZIP
 preparation does not require `local.properties`, TAK repository credentials, a
 signing keystore, or a locally signed APK.
+
+### 1.1 PDF manuals
+
+TPP compiles the manuals into the APK (ADR-0030). Local builds skip them, so check
+them before the candidate is committed, on Linux or WSL with Typst 0.13.1:
+
+1. If the UI changed, capture the screens in English and Chinese on a 2400x1080
+   emulator with a simulated position. Put each `<shot>.png` and its uiautomator
+   dump `<shot>.xml` in `build/manual-shots/<en|zh>/`, then run
+   `python scripts/manual-figures.py`.
+2. If the Chinese text changed, run `python scripts/subset-manual-font.py`.
+3. Compile both files and look at every page:
+
+   ```bash
+   typst compile --root . --ignore-system-fonts --font-path docs/user_manual \
+     docs/user_manual/usermanual-zh.typ build/manual/usermanual-zh.pdf
+   ```
+
+   A missing character shows as an empty box: rerun step 2.
 
 ## 2. Submit to TPP
 
@@ -51,7 +72,8 @@ ship a CycloneDX SBOM (`bom.json`, staged as `sbom-v<VERSION>.cdx.json`) instead
 of the OWASP Dependency-Check report; the script keeps
 `dependency-check-v<VERSION>.html` only when an older bundle still contains it. The staging script
 refuses a non-empty destination, missing or mismatched source provenance, or an
-unexpected signer. It emits `provenance-v<VERSION>.json` with the source commit,
+unexpected signer. It also refuses an APK without both PDF manuals, and stages them as
+`usermanual-v<VERSION>.pdf` and `usermanual-zh-v<VERSION>.pdf`. It emits `provenance-v<VERSION>.json` with the source commit,
 source-archive SHA-256, APK SHA-256, and signer fingerprint. Keep raw TPP
 diagnostics outside Git; only the curated public assets are used for publication.
 

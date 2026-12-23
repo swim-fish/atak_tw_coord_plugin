@@ -3,6 +3,8 @@ task setupTypst {
     group = "typst"
     description = "Sets up Typst by downloading and extracting the binary."
 
+    // SHA-256 of the archive at typstUrl; update both together.
+    def typstSha256 = "7d214bfeffc2e585dc422d1a09d2b144969421281e8c7f5d784b65fc69b5673f"
     def typstUrl = "https://github.com/typst/typst/releases/download/v0.13.1/typst-x86_64-unknown-linux-musl.tar.xz"
     def downloadDir = file("${buildDir}/typst")
     def tarFile = file("${downloadDir}/typst.tar.xz")
@@ -32,6 +34,11 @@ task setupTypst {
             throw new GradleException("Download failed with exit code ${downloadProcess.exitValue()}")
         }
 
+        def digest = java.security.MessageDigest.getInstance("SHA-256").digest(tarFile.bytes).encodeHex().toString()
+        if (digest != typstSha256) {
+            throw new GradleException("Typst archive checksum mismatch: expected $typstSha256, got $digest")
+        }
+
         // Ensure the extract directory exists
         if (!extractDir.exists()) {
             extractDir.mkdirs()
@@ -54,7 +61,7 @@ task setupTypst {
 
 task runTypst(dependsOn: setupTypst) {
     group = "typst"
-    description = "Runs the Typst executable with the first .typ file (excluding formatting.typ)."
+    description = "Compiles each usermanual*.typ in docs/user_manual into a PDF of the same name in the app assets."
 
     // Constants, adjust as needed on a per-project basis
     def srcDir = file("$rootDir/docs/user_manual")
@@ -62,39 +69,14 @@ task runTypst(dependsOn: setupTypst) {
     def assetsDir = file("$rootDir/app/src/main/assets")
 
     doLast {
-        ///// Load the project version
         def pluginVersion = PLUGIN_VERSION
-
-        ///// Load the platform version.
-        Properties properties = new Properties()
-        try {
-            properties.load(new FileInputStream(rootProject.file('gradle.properties')))
-        } catch (IOException e) {
-            // Failed to read from local.properties, handle the exception if needed
-        }
-
         def platformVersion = ATAK_VERSION
 
-        // Find the first *.typ file excluding formatting.typ
-        def typFiles = fileTree(srcDir)
-                .include('**/*.typ')
-                .exclude('**/formatting.typ')
-
-        
+        // usermanual.typ (English) and usermanual-zh.typ (zh-TW); formatting.typ is the shared template.
+        def typFiles = fileTree(srcDir).include('usermanual*.typ').files.sort { it.name }
         if (typFiles.isEmpty()) {
-            println "Warning: No *.typ file found in $srcDir, will not build a user manual"
-            return
+            throw new GradleException("Error: No usermanual*.typ file found in $srcDir")
         }
-
-        def typFile = typFiles.first()
-
-        // Replace platform-version and plugin-version
-        def fileContent = typFile.text
-        fileContent = fileContent.replaceAll(/platform-version: ".*?"/, "platform-version: \"$platformVersion\"")
-        fileContent = fileContent.replaceAll(/plugin-version: ".*?"/, "plugin-version: \"$pluginVersion\"")
-
-        // Write the modified content back to the file
-        typFile.text = fileContent
 
         // Check if 'typst' is available
         def typstExecutable = 'typst'
@@ -102,20 +84,28 @@ task runTypst(dependsOn: setupTypst) {
             typstExecutable = "${extractDir}/typst"  // Use the local executable if 'typst' is not found
         }
 
-        // Run the typst compile command
-        def typstCommand = [
-                "${typstExecutable}", "compile",
-                "--root", "$rootDir",
-                "--font-path", "$srcDir",
-                "${typFile.absolutePath}",
-                "${assetsDir.absolutePath}/usermanual.pdf"
-        ]
-        println "Running command: $typstCommand"
-        def process = typstCommand.execute()
+        typFiles.each { typFile ->
+            // Replace platform-version and plugin-version
+            def fileContent = typFile.text
+            fileContent = fileContent.replaceAll(/platform-version: ".*?"/, "platform-version: \"$platformVersion\"")
+            fileContent = fileContent.replaceAll(/plugin-version: ".*?"/, "plugin-version: \"$pluginVersion\"")
+            typFile.text = fileContent
 
-        process.waitForProcessOutput(System.out, System.err)
-        if (process.exitValue() != 0) {
-            throw new GradleException("Error: typst command failed with exit code ${process.exitValue()}")
+            def pdfName = typFile.name.replaceAll(/\.typ$/, ".pdf")
+            def typstCommand = [
+                    "${typstExecutable}", "compile",
+                    "--root", "$rootDir",
+                    "--font-path", "$srcDir",
+                    "${typFile.absolutePath}",
+                    "${assetsDir.absolutePath}/${pdfName}"
+            ]
+            println "Running command: $typstCommand"
+            def process = typstCommand.execute()
+
+            process.waitForProcessOutput(System.out, System.err)
+            if (process.exitValue() != 0) {
+                throw new GradleException("Error: typst command failed with exit code ${process.exitValue()} for ${typFile.name}")
+            }
         }
     }
 }
@@ -125,6 +115,10 @@ if (System.getenv("ATAK_CI") == "1") {
     println("running typst to generate the user manual");
     android.applicationVariants.all { variant ->
         variant.mergeResourcesProvider.configure {
+            dependsOn runTypst
+        }
+        // The PDFs are written into src/main/assets, so they must exist before assets are merged.
+        variant.mergeAssetsProvider.configure {
             dependsOn runTypst
         }
     }
