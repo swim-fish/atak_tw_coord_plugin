@@ -3,7 +3,7 @@ name: add-tools-menu-page
 description: Wiring checklist for adding (or debugging a missing) ATAK Tools-menu page in this plugin. Use whenever you add a new DropDownReceiver page, a new AbstractPluginTool, a toolbar icon, or when a tool/page "exists in code but the Tools-menu button never appears" / "the drop-down never opens". Covers the four seams that must all be wired or the icon silently won't show.
 ---
 
-# Adding a Tools-menu page to atak_tw_power_plugin
+# Adding a Tools-menu page to atak_tw_coord_plugin
 
 This plugin surfaces each page (TW Coord, GoTo, Offline Address, Forward Search)
 as a **Tools-menu icon → broadcast intent → DropDownReceiver**. The icon and the

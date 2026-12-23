@@ -19,7 +19,7 @@ sides of the **data-vs-code** boundary:
   reads a fixed directory layout. Anyone can rebuild the data slice; nobody
   needs to touch the plugin binary.
 
-For `atak_tw_power_plugin` the second model is the more interesting one
+For `atak_tw_coord_plugin` the second model is the more interesting one
 because it scales without coupling Taiwan-specific data refresh cycles to
 the plugin's release cycle. Power-grid data, Taipower substations, even
 custom basemap tiles could all sit in a sibling directory and be refreshed
@@ -124,7 +124,7 @@ the build environment as the threat model, not the OSM data. Key choices:
 The subnetwork count is the integrity smoke-test — a swing from 7 to 30+
 between rebuilds signals OSM noise worth investigating.
 
-## 5. Patterns directly applicable to `atak_tw_power_plugin`
+## 5. Patterns directly applicable to `atak_tw_coord_plugin`
 
 These are stealable patterns, not commitments — pick what fits.
 

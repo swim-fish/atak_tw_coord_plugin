@@ -50,7 +50,7 @@ Follow-up TODOs:
   device compatibility.
 -->
 
-# atak_tw_power_plugin Constitution
+# atak_tw_coord_plugin Constitution
 
 ## Core Principles
 

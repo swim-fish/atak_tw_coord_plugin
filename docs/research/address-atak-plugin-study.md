@@ -8,7 +8,7 @@ Date: 2026-05-24
 
 ## 1. Why this plugin is worth studying
 
-For `atak_tw_power_plugin` the goal is **pure offline coordinate / location
+For `atak_tw_coord_plugin` the goal is **pure offline coordinate / location
 information on the map**. Address Plugin solves a closely related problem:
 
 - Forward geocoding (text → coordinate) — **fully offline-capable** via a
@@ -150,7 +150,7 @@ Same pattern could give us `twcoord://goto?taipower=…` or
 `twcoord://goto?twd97=…` and would compose well with the existing GoTo
 input page.
 
-## 5. What is and isn't usable for `atak_tw_power_plugin`
+## 5. What is and isn't usable for `atak_tw_coord_plugin`
 
 ### 5.1 Directly reusable patterns (pure offline)
 
