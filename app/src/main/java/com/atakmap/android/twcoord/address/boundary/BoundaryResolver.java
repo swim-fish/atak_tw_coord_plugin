@@ -3,7 +3,10 @@ package com.atakmap.android.twcoord.address.boundary;
 import com.atakmap.android.twcoord.address.geo.BoundaryGeometry;
 import com.atakmap.android.twcoord.address.geo.WkbMultiPolygonParser;
 import com.atakmap.coremap.log.Log;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * The pure locality-resolution algorithm shared by both {@link TownshipBoundaryFacade}
@@ -21,16 +24,54 @@ final class BoundaryResolver {
   /** ~111.32 km per degree of latitude (mean over Taiwan); used to pad the snap bbox. */
   private static final double METRES_PER_DEGREE_LAT = 111_320.0;
 
-  /** One boundary row: bare name, inline parent county (nullable), and the geometry blob. */
+  /** One boundary row: primary key, bare name, and inline parent county (nullable). */
   static final class Row {
+    final long id;
     final String nameZh;
     final String countyZh; // nullable
-    final byte[] wkb;
 
-    Row(String nameZh, String countyZh, byte[] wkb) {
+    Row(long id, String nameZh, String countyZh) {
+      this.id = id;
       this.nameZh = nameZh;
       this.countyZh = countyZh;
-      this.wkb = wkb;
+    }
+  }
+
+  /** Bounded per-facade LRU cache for parsed WKB polygons to avoid repeated blob/double[] churn. */
+  static final class GeometryCache {
+    static final int DEFAULT_MAX_ENTRIES = 16;
+
+    private final int maxEntries;
+    private final Map<Long, BoundaryGeometry> entries;
+
+    GeometryCache() {
+      this(DEFAULT_MAX_ENTRIES);
+    }
+
+    GeometryCache(int maxEntries) {
+      this.maxEntries = Math.max(1, maxEntries);
+      this.entries =
+          new LinkedHashMap<Long, BoundaryGeometry>(this.maxEntries + 1, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, BoundaryGeometry> eldest) {
+              return size() > GeometryCache.this.maxEntries;
+            }
+          };
+    }
+
+    synchronized BoundaryGeometry getOrLoad(long id, Supplier<byte[]> wkbSupplier) {
+      if (entries.containsKey(id)) return entries.get(id);
+      BoundaryGeometry parsed = WkbMultiPolygonParser.parseOrNull(wkbSupplier.get());
+      entries.put(id, parsed);
+      return parsed;
+    }
+
+    synchronized void clear() {
+      entries.clear();
+    }
+
+    synchronized int size() {
+      return entries.size();
     }
   }
 
@@ -43,6 +84,9 @@ final class BoundaryResolver {
      * @param padDeg degrees to pad the point into a bbox for the R*Tree prefilter (0 = exact point)
      */
     List<Row> rowsInBbox(int adminLevel, double lat, double lon, double padDeg);
+
+    /** Load (or retrieve from cache) the parsed geometry for {@code id}, or {@code null}. */
+    BoundaryGeometry geometryOf(long id);
   }
 
   private BoundaryResolver() {}
@@ -54,7 +98,7 @@ final class BoundaryResolver {
       for (int level : new int[] {8, 7}) {
         List<Row> rows = src.rowsInBbox(level, lat, lon, 0.0);
         for (Row r : rows) {
-          BoundaryGeometry g = WkbMultiPolygonParser.parseOrNull(r.wkb);
+          BoundaryGeometry g = src.geometryOf(r.id);
           if (g == null) continue; // corrupt geometry — skip, never throw (Constitution VI)
           if (g.covers(lat, lon)) {
             String county =
@@ -78,7 +122,7 @@ final class BoundaryResolver {
         double bestD = Double.POSITIVE_INFINITY;
         for (int level : new int[] {8, 7}) {
           for (Row r : src.rowsInBbox(level, lat, lon, padDeg)) {
-            BoundaryGeometry g = WkbMultiPolygonParser.parseOrNull(r.wkb);
+            BoundaryGeometry g = src.geometryOf(r.id);
             if (g == null) continue;
             double d = g.nearestVertexDistanceMeters(lat, lon);
             if (d < bestD) {
@@ -112,7 +156,7 @@ final class BoundaryResolver {
 
   private static String countyFromLevel4(RowSource src, double lat, double lon) {
     for (Row r : src.rowsInBbox(4, lat, lon, 0.0)) {
-      BoundaryGeometry g = WkbMultiPolygonParser.parseOrNull(r.wkb);
+      BoundaryGeometry g = src.geometryOf(r.id);
       if (g == null) continue;
       if (g.covers(lat, lon)) {
         return r.nameZh; // level-4 name IS the county

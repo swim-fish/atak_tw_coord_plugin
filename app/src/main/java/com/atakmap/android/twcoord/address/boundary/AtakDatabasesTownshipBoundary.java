@@ -1,5 +1,6 @@
 package com.atakmap.android.twcoord.address.boundary;
 
+import com.atakmap.android.twcoord.address.geo.BoundaryGeometry;
 import com.atakmap.coremap.log.Log;
 import com.atakmap.database.CursorIface;
 import com.atakmap.database.DatabaseIface;
@@ -20,6 +21,20 @@ public final class AtakDatabasesTownshipBoundary implements TownshipBoundaryFaca
   private static final String TAG = "AtakTownshipBoundary";
 
   private final DatabaseIface db;
+  private final BoundaryResolver.GeometryCache geometryCache = new BoundaryResolver.GeometryCache();
+  private final BoundaryResolver.RowSource rowSource =
+      new BoundaryResolver.RowSource() {
+        @Override
+        public List<BoundaryResolver.Row> rowsInBbox(
+            int adminLevel, double lat, double lon, double padDeg) {
+          return AtakDatabasesTownshipBoundary.this.rowsInBbox(adminLevel, lat, lon, padDeg);
+        }
+
+        @Override
+        public BoundaryGeometry geometryOf(long id) {
+          return geometryCache.getOrLoad(id, () -> readWkb(id));
+        }
+      };
 
   public AtakDatabasesTownshipBoundary(DatabaseIface db) {
     if (db == null) throw new IllegalArgumentException("db");
@@ -28,7 +43,7 @@ public final class AtakDatabasesTownshipBoundary implements TownshipBoundaryFaca
 
   @Override
   public LocalityResult localityAt(double lat, double lon, double snapMeters) {
-    return BoundaryResolver.resolve(this::rowsInBbox, lat, lon, snapMeters);
+    return BoundaryResolver.resolve(rowSource, lat, lon, snapMeters);
   }
 
   private List<BoundaryResolver.Row> rowsInBbox(
@@ -36,11 +51,11 @@ public final class AtakDatabasesTownshipBoundary implements TownshipBoundaryFaca
     List<BoundaryResolver.Row> out = new ArrayList<>();
     try (CursorIface c =
         db.query(
-            "SELECT t.name_zh, t.county_zh, t.geometry_wkb"
+            "SELECT t.id, t.name_zh, t.county_zh"
                 + "  FROM townships t JOIN townships_rtree r ON r.id = t.id"
                 + " WHERE t.admin_level = ?"
-                + "   AND r.min_lat <= ? AND ? <= r.max_lat"
-                + "   AND r.min_lon <= ? AND ? <= r.max_lon",
+                + "   AND r.min_lat <= CAST(? AS REAL) AND r.max_lat >= CAST(? AS REAL)"
+                + "   AND r.min_lon <= CAST(? AS REAL) AND r.max_lon >= CAST(? AS REAL)",
             new String[] {
               Integer.toString(adminLevel),
               Double.toString(lat + pad),
@@ -49,16 +64,29 @@ public final class AtakDatabasesTownshipBoundary implements TownshipBoundaryFaca
               Double.toString(lon - pad)
             })) {
       while (c.moveToNext()) {
-        String name = c.isNull(0) ? null : c.getString(0);
-        String county = c.isNull(1) ? null : c.getString(1);
-        byte[] wkb = c.isNull(2) ? null : c.getBlob(2);
-        if (name == null || wkb == null) continue;
-        out.add(new BoundaryResolver.Row(name, county, wkb));
+        long id = c.getLong(0);
+        String name = c.isNull(1) ? null : c.getString(1);
+        String county = c.isNull(2) ? null : c.getString(2);
+        if (name == null) continue;
+        out.add(new BoundaryResolver.Row(id, name, county));
       }
     } catch (Throwable t) {
       Log.w(TAG, "rowsInBbox(level=" + adminLevel + ") threw", t);
     }
     return out;
+  }
+
+  private byte[] readWkb(long id) {
+    try (CursorIface c =
+        db.query(
+            "SELECT geometry_wkb FROM townships WHERE id = ?", new String[] {Long.toString(id)})) {
+      if (c.moveToNext() && !c.isNull(0)) {
+        return c.getBlob(0);
+      }
+    } catch (Throwable t) {
+      Log.w(TAG, "readWkb(id=" + id + ") threw", t);
+    }
+    return null;
   }
 
   @Override
@@ -90,6 +118,7 @@ public final class AtakDatabasesTownshipBoundary implements TownshipBoundaryFaca
 
   @Override
   public void close() {
+    geometryCache.clear();
     try {
       db.close();
     } catch (Throwable t) {

@@ -112,6 +112,7 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
   private Button errorRetry;
   private Button errorDismiss;
   private boolean openSettingsAfterClose;
+  private AlertDialog activeDialog;
 
   // Feature 008 US3 — per-county palette; the bar segment, legend dot, and row swatch for a given
   // county share one colour. Indexed by snapshot iteration order (stable within a render).
@@ -260,7 +261,25 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
     } catch (Throwable t) {
       Log.w(TAG, "ui.removeCallbacksAndMessages on dispose threw", t);
     }
+    dismissActiveDialog();
     openSettingsAfterClose = false;
+  }
+
+  private void showDialog(AlertDialog dialog) {
+    dismissActiveDialog();
+    activeDialog = dialog;
+    if (dialog != null) dialog.show();
+  }
+
+  private void dismissActiveDialog() {
+    AlertDialog current = activeDialog;
+    activeDialog = null;
+    if (current == null) return;
+    try {
+      if (current.isShowing()) current.dismiss();
+    } catch (Throwable t) {
+      Log.w(TAG, "dismissActiveDialog threw", t);
+    }
   }
 
   @Override
@@ -388,9 +407,18 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
       return;
     }
     countyList.removeAllViews();
+    // Compute each county's directory size once so the usage bar and the county rows share the
+    // result instead of walking the filesystem twice per county on the UI thread.
+    java.util.Map<String, Long> countyBytes = new java.util.LinkedHashMap<>();
+    if (fileSystem != null) {
+      for (CountyActiveDataset entry : snap.values()) {
+        String county = entry.county();
+        countyBytes.put(county, fileSystem.sizeOfDirectory(fileSystem.activeCountyDir(county)));
+      }
+    }
     // Feature 008 US3 — total usage + stacked bar + legend, drawn before the rows so the row
     // colour swatches (countyColor by index) line up with the bar segments.
-    renderUsageBar(snap);
+    renderUsageBar(snap, countyBytes);
     LayoutInflater inflater = LayoutInflater.from(pluginContext);
     int index = 0;
     int count = snap.size();
@@ -414,10 +442,7 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
                   nonNull(gm.dataDate()),
                   gm.insertedRows() >= 0 ? gm.insertedRows() : 0L));
         }
-        long bytes =
-            fileSystem != null
-                ? fileSystem.sizeOfDirectory(fileSystem.activeCountyDir(county))
-                : 0L;
+        long bytes = countyBytes.getOrDefault(county, 0L);
         if (sizeView != null) sizeView.setText(ByteCountFormatter.format(bytes));
         if (colorBar != null) colorBar.setBackgroundColor(countyColor(index));
         // Feature 008 US4 — Replace / Remove collapse into one ⋮ overflow PopupMenu.
@@ -441,7 +466,8 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
    * shared boundary folder (FR-009). Best-effort: any failure is logged and the bar is left as-is
    * rather than crashing the page (Constitution VI).
    */
-  private void renderUsageBar(java.util.Map<String, CountyActiveDataset> snap) {
+  private void renderUsageBar(
+      java.util.Map<String, CountyActiveDataset> snap, java.util.Map<String, Long> countyBytes) {
     if (usageBar == null || usageTotal == null) return;
     try {
       usageBar.removeAllViews();
@@ -450,10 +476,7 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
       long total = 0L;
       int i = 0;
       for (CountyActiveDataset e : snap.values()) {
-        long bytes =
-            fileSystem != null
-                ? fileSystem.sizeOfDirectory(fileSystem.activeCountyDir(e.county()))
-                : 0L;
+        long bytes = countyBytes.getOrDefault(e.county(), 0L);
         total += bytes;
         addBarSegment(bytes, countyColor(i));
         addLegend(countyColor(i), nonNull(e.dataset().generator().county()), bytes);
@@ -994,65 +1017,68 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
   private void confirmReplaceCounty(String countyExpected) {
     if (countyExpected == null) return;
     String msg = pluginContext.getString(R.string.offline_address_confirm_replace, countyExpected);
-    new AlertDialog.Builder(getMapView().getContext())
-        .setTitle(pluginContext.getString(R.string.offline_address_button_replace))
-        .setMessage(msg)
-        .setPositiveButton(
-            android.R.string.ok,
-            // picker → coordinator with expectedCounty → SKIPPED_COUNTY_MISMATCH on mismatch.
-            (d, w) -> safeRun(() -> launchPicker(countyExpected)))
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    showDialog(
+        new AlertDialog.Builder(getMapView().getContext())
+            .setTitle(pluginContext.getString(R.string.offline_address_button_replace))
+            .setMessage(msg)
+            .setPositiveButton(
+                android.R.string.ok,
+                // picker → coordinator with expectedCounty → SKIPPED_COUNTY_MISMATCH on mismatch.
+                (d, w) -> safeRun(() -> launchPicker(countyExpected)))
+            .setNegativeButton(android.R.string.cancel, null)
+            .create());
   }
 
   /** Feature 005 US2 per-county Remove. */
   private void confirmRemoveCounty(String county) {
     if (county == null) return;
     String msg = pluginContext.getString(R.string.offline_address_confirm_remove, county);
-    new AlertDialog.Builder(getMapView().getContext())
-        .setTitle(pluginContext.getString(R.string.offline_address_button_remove))
-        .setMessage(msg)
-        .setPositiveButton(
-            android.R.string.ok,
-            (d, w) ->
-                safeRun(
-                    () -> {
-                      importExecutor.execute(
-                          () -> {
-                            try {
-                              // Delete via the registry's atomic remove, which closes the open
-                              // SQLite facade BEFORE deleting active/<county>/. Calling
-                              // importer.removeActive() first (the previous behaviour) unlinks the
-                              // DB while the native connection is still open; on-device that leaves
-                              // WAL/SHM sidecars locked and the connection's checkpoint-on-close
-                              // resurrects places.sqlite, so the directory survives and the county
-                              // reappears after restart. registry.remove() does close-then-delete,
-                              // so the dir is gone for good. Fall back to the importer only when no
-                              // registry is bound (JVM tests / legacy single-active).
-                              if (registry != null) {
-                                registry.remove(county);
-                              } else {
-                                importer.removeActive(county);
-                              }
-                            } catch (Throwable t) {
-                              Log.w(TAG, "removeActive(" + county + ") threw", t);
-                            }
-                            ui.post(
-                                () -> {
-                                  try {
-                                    bindFromActiveDataset();
-                                    AtakBroadcast.getInstance()
-                                        .sendBroadcast(
-                                            new Intent(
-                                                OfflineAddressIntents.ACTION_DATASET_CHANGED));
-                                  } catch (Throwable t) {
-                                    Log.w(TAG, "post-remove UI bind threw", t);
+    showDialog(
+        new AlertDialog.Builder(getMapView().getContext())
+            .setTitle(pluginContext.getString(R.string.offline_address_button_remove))
+            .setMessage(msg)
+            .setPositiveButton(
+                android.R.string.ok,
+                (d, w) ->
+                    safeRun(
+                        () -> {
+                          importExecutor.execute(
+                              () -> {
+                                try {
+                                  // Delete via the registry's atomic remove, which closes the open
+                                  // SQLite facade BEFORE deleting active/<county>/. Calling
+                                  // importer.removeActive() first (the previous behaviour) unlinks
+                                  // the DB while the native connection is still open; on-device
+                                  // that leaves WAL/SHM sidecars locked and the connection's
+                                  // checkpoint-on-close resurrects places.sqlite, so the directory
+                                  // survives and the county reappears after restart.
+                                  // registry.remove() does close-then-delete, so the dir is gone
+                                  // for good. Fall back to the importer only when no registry is
+                                  // bound (JVM tests / legacy single-active).
+                                  if (registry != null) {
+                                    registry.remove(county);
+                                  } else {
+                                    importer.removeActive(county);
                                   }
-                                });
-                          });
-                    }))
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+                                } catch (Throwable t) {
+                                  Log.w(TAG, "removeActive(" + county + ") threw", t);
+                                }
+                                ui.post(
+                                    () -> {
+                                      try {
+                                        bindFromActiveDataset();
+                                        AtakBroadcast.getInstance()
+                                            .sendBroadcast(
+                                                new Intent(
+                                                    OfflineAddressIntents.ACTION_DATASET_CHANGED));
+                                      } catch (Throwable t) {
+                                        Log.w(TAG, "post-remove UI bind threw", t);
+                                      }
+                                    });
+                              });
+                        }))
+            .setNegativeButton(android.R.string.cancel, null)
+            .create());
   }
 
   private void confirmReplace() {
@@ -1068,14 +1094,15 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
     // Dialog needs an Activity context (window token) — the plugin's ApplicationContext has
     // token=null and Android throws BadTokenException. Same reason ImportFileBrowserDialog uses
     // getMapView().getContext() in launchPicker().
-    new AlertDialog.Builder(getMapView().getContext())
-        .setTitle(pluginContext.getString(R.string.offline_address_button_replace))
-        .setMessage(msg)
-        .setPositiveButton(
-            android.R.string.ok,
-            (d, w) -> safeRun(this::launchPicker)) // launchPicker, then import path replaces
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    showDialog(
+        new AlertDialog.Builder(getMapView().getContext())
+            .setTitle(pluginContext.getString(R.string.offline_address_button_replace))
+            .setMessage(msg)
+            .setPositiveButton(
+                android.R.string.ok,
+                (d, w) -> safeRun(this::launchPicker)) // launchPicker, then import path replaces
+            .setNegativeButton(android.R.string.cancel, null)
+            .create());
   }
 
   private void confirmRemove() {
@@ -1087,12 +1114,13 @@ public final class OfflineAddressReceiver extends DropDownReceiver implements On
     String msg =
         pluginContext.getString(
             R.string.offline_address_confirm_remove, nonNull(active.generator().county()));
-    new AlertDialog.Builder(getMapView().getContext())
-        .setTitle(pluginContext.getString(R.string.offline_address_button_remove))
-        .setMessage(msg)
-        .setPositiveButton(android.R.string.ok, (d, w) -> safeRun(this::performRemove))
-        .setNegativeButton(android.R.string.cancel, null)
-        .show();
+    showDialog(
+        new AlertDialog.Builder(getMapView().getContext())
+            .setTitle(pluginContext.getString(R.string.offline_address_button_remove))
+            .setMessage(msg)
+            .setPositiveButton(android.R.string.ok, (d, w) -> safeRun(this::performRemove))
+            .setNegativeButton(android.R.string.cancel, null)
+            .create());
   }
 
   private void performRemove() {

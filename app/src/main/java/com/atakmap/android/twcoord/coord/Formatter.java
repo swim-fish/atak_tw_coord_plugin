@@ -3,8 +3,6 @@ package com.atakmap.android.twcoord.coord;
 import java.text.NumberFormat;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 /**
  * Turns a {@link ConversionResult} into a {@link DisplayLine} the on-map widget renders. Pure Java,
@@ -33,8 +31,8 @@ public final class Formatter {
     String stateNoPermission();
   }
 
-  private final ConcurrentMap<Locale, NumberFormat> intFormats = new ConcurrentHashMap<>();
   private final Locale locale;
+  private final ThreadLocal<NumberFormat> intFormat;
 
   public Formatter() {
     this(Locale.getDefault());
@@ -42,6 +40,7 @@ public final class Formatter {
 
   public Formatter(Locale locale) {
     this.locale = Objects.requireNonNull(locale, "locale");
+    this.intFormat = ThreadLocal.withInitial(() -> NumberFormat.getIntegerInstance(this.locale));
   }
 
   public DisplayLine format(
@@ -188,8 +187,7 @@ public final class Formatter {
 
   private String intMetres(double metres) {
     long rounded = Math.round(metres);
-    NumberFormat nf = intFormats.computeIfAbsent(locale, NumberFormat::getIntegerInstance);
-    return nf.format(rounded);
+    return intFormat.get().format(rounded);
   }
 
   private String formatFallbackWgs84(Wgs84 fix) {

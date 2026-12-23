@@ -157,4 +157,55 @@ public final class TownshipBoundaryFacadeTest {
       assertThat(snapped.county()).isNotNull();
     }
   }
+
+  // ---- geometry cache & rtree offshore guard ----
+
+  @Test
+  public void repeatedLookupsReuseBoundedGeometryCacheAndCloseClearsIt() {
+    facade.localityAt(24.1417, 120.6736, 0);
+    int afterFirst = facade.cachedGeometryCount();
+    assertThat(afterFirst).isGreaterThan(0);
+    assertThat(afterFirst).isLessThanOrEqualTo(BoundaryResolver.GeometryCache.DEFAULT_MAX_ENTRIES);
+
+    facade.localityAt(24.1417, 120.6736, 0);
+    assertThat(facade.cachedGeometryCount()).isEqualTo(afterFirst);
+
+    facade.close();
+    assertThat(facade.cachedGeometryCount()).isZero();
+    facade = null; // already closed
+  }
+
+  @Test
+  public void offshoreQueryDoesNotScanAllRowsWhenRtreeIsUsable() {
+    java.util.List<String> executedSql = new java.util.ArrayList<>();
+    SqliteTownshipBoundaryFacade probingFacade =
+        new SqliteTownshipBoundaryFacade(
+            new SqliteTownshipBoundaryFacade.CursorQuerier() {
+              @Override
+              public Cursor rawQuery(String sql, String[] args) {
+                executedSql.add(sql);
+                android.database.MatrixCursor cursor =
+                    new android.database.MatrixCursor(new String[] {"id", "name_zh", "county_zh"});
+                // Probe query returns 1 row confirming R*Tree is operational; real bbox queries
+                // return 0 rows (offshore).
+                if (sql.contains("LIMIT 1")) {
+                  cursor.addRow(new Object[] {1, "ok", "ok"});
+                }
+                return cursor;
+              }
+
+              @Override
+              public void close() {}
+            });
+
+    LocalityResult result = probingFacade.localityAt(24.0, 119.5, 0);
+
+    assertThat(result.isNone()).isTrue();
+    for (String sql : executedSql) {
+      assertThat(sql)
+          .as("must not fall back to full-table polygon scan when R*Tree is usable")
+          .doesNotContain("FROM townships WHERE admin_level");
+    }
+    probingFacade.close();
+  }
 }

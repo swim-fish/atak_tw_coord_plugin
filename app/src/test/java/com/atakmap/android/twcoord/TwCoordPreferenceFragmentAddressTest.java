@@ -211,6 +211,22 @@ public final class TwCoordPreferenceFragmentAddressTest {
         .isNotEqualTo(TwCoordPreferenceFragment.activeDatasetsSignature("EN", empty));
   }
 
+  @Test
+  public void isPluginPreferenceKey_filtersUnrelatedAtakKeys() {
+    assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("pref_coord_unit")).isTrue();
+    assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("pref_address_row_map")).isTrue();
+    assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("pref_readout_visible")).isTrue();
+    assertThat(TwCoordPreferenceFragment.isPluginPreferenceKey("atak_unrelated_key")).isFalse();
+  }
+
+  @Test
+  public void clearPluginContext_resetsStaticHolder() throws Exception {
+    java.lang.reflect.Field f = TwCoordPreferenceFragment.class.getDeclaredField("pluginContext");
+    f.setAccessible(true);
+    TwCoordPreferenceFragment.clearPluginContext();
+    assertThat(f.get(null)).isNull();
+  }
+
   // ---------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------

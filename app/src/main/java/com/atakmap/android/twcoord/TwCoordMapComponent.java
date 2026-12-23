@@ -151,18 +151,35 @@ public class TwCoordMapComponent extends AbstractMapComponent {
   private DisplayLine lastMapLine;
   private DisplayLine lastMeLine;
   private DisplayLine lastTargetLine;
-  private MapItem lastClickedTarget;
+  private Wgs84 lastMeFix;
+  private java.lang.ref.WeakReference<PointMapItem> lastClickedTarget;
   private boolean meStale = false;
   private boolean mePermissionDenied = false;
 
   private final MapEventDispatcher.MapEventDispatchListener mapCentreListener =
-      event -> renderMapCentre();
+      event -> scheduleMapCentreRefresh();
 
   /**
-   * Coalescing guard so a burst of {@link #cameraChangedListener} fires (one per render frame
-   * during an animation/drag) collapses into at most one queued UI-thread refresh.
+   * Coalescing guard so bursts of {@link #mapCentreListener} and {@link #cameraChangedListener}
+   * fires during an animation/drag collapse into at most one queued UI-thread refresh per frame.
    */
   private final AtomicBoolean mapRefreshPending = new AtomicBoolean(false);
+
+  private void scheduleMapCentreRefresh() {
+    MapView view = mapView;
+    if (view == null) return;
+    if (mapRefreshPending.compareAndSet(false, true)) {
+      view.post(
+          () -> {
+            mapRefreshPending.set(false);
+            try {
+              renderMapCentre();
+            } catch (Throwable t) {
+              android.util.Log.w("TwCoordMapComponent", "coalesced renderMapCentre threw", t);
+            }
+          });
+    }
+  }
 
   /**
    * Wakes the bottom-left MAP readout on every camera change, including programmatic pans. ATAK
@@ -178,19 +195,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
       new MapRenderer2.OnCameraChangedListener2() {
         @Override
         public void onCameraChanged(MapRenderer2 renderer) {
-          if (mapView == null) return;
-          if (mapRefreshPending.compareAndSet(false, true)) {
-            mapView.post(
-                () -> {
-                  mapRefreshPending.set(false);
-                  try {
-                    renderMapCentre();
-                  } catch (Throwable t) {
-                    android.util.Log.w(
-                        "TwCoordMapComponent", "camera-changed renderMapCentre threw", t);
-                  }
-                });
-          }
+          scheduleMapCentreRefresh();
         }
 
         @Override
@@ -209,8 +214,9 @@ public class TwCoordMapComponent extends AbstractMapComponent {
       event -> {
         MapItem item = event.getItem();
         if (item instanceof PointMapItem) {
-          lastClickedTarget = item;
-          renderTargetFrom((PointMapItem) item);
+          PointMapItem pointItem = (PointMapItem) item;
+          lastClickedTarget = new java.lang.ref.WeakReference<>(pointItem);
+          renderTargetFrom(pointItem);
         }
       };
 
@@ -303,8 +309,9 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         // an address switch turned on (or a readout turned back on) applies immediately.
         renderMapCentre();
         renderMeFromLastKnown();
-        if (lastClickedTarget instanceof PointMapItem) {
-          renderTargetFrom((PointMapItem) lastClickedTarget);
+        PointMapItem target = lastClickedTarget != null ? lastClickedTarget.get() : null;
+        if (target != null) {
+          renderTargetFrom(target);
         }
       };
 
@@ -313,14 +320,18 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         @Override
         public void onFreshFix(Wgs84 fix) {
           meStale = false;
-          ConversionResult result = converter.convert(fix, activePrefs.coordUnit());
-          DisplayLine line =
-              formatter.format(
-                  Wgs84.Source.DEVICE_LOCATION, result, activePrefs.coordUnit(), strings);
-          lastMeLine = line;
-          widget.render(lastMapLine, lastMeLine, lastTargetLine);
+          lastMeFix = fix;
+          if (widget == null) return;
+          if (widget.isMeCoordShown()) {
+            ConversionResult result = converter.convert(fix, activePrefs.coordUnit());
+            DisplayLine line =
+                formatter.format(
+                    Wgs84.Source.DEVICE_LOCATION, result, activePrefs.coordUnit(), strings);
+            lastMeLine = line;
+            widget.render(lastMapLine, lastMeLine, lastTargetLine);
+          }
           // Feature 004 — feed the address subsystem so the ME address row updates.
-          if (addressSubsystem != null && widget.isVisible()) {
+          if (addressSubsystem != null && widget.isVisible() && activePrefs.addressRowMe()) {
             try {
               addressSubsystem.onCoord(
                   AddressSubsystem.Row.ME, fix.latitudeDeg(), fix.longitudeDeg());
@@ -334,13 +345,16 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         public void onStale() {
           meStale = true;
           mePermissionDenied = !hasLocationPermission();
+          if (widget == null || strings == null) return;
+          // Stale is signalled once per lost fix, so record it even while the row is hidden;
+          // otherwise re-showing the row would present the last position as if it were current.
           DisplayLine.State state =
               mePermissionDenied ? DisplayLine.State.NO_PERMISSION : DisplayLine.State.NO_FIX;
           String value = mePermissionDenied ? strings.stateNoPermission() : strings.stateNoFix();
           lastMeLine =
               new DisplayLine(
                   strings.labelMe(), unitTagFor(activePrefs.coordUnit()), value, "", state);
-          widget.render(lastMapLine, lastMeLine, lastTargetLine);
+          if (widget.isMeCoordShown()) widget.render(lastMapLine, lastMeLine, lastTargetLine);
         }
       };
 
@@ -365,10 +379,14 @@ public class TwCoordMapComponent extends AbstractMapComponent {
       new Runnable() {
         @Override
         public void run() {
-          // Poll the self-marker every tick. ATAK only fires OnPointChangedListener when the
-          // position actually changes, but for a stationary tablet the position is held
-          // constant — yet still valid. Polling keeps the ME row live in both cases.
-          if (mapView != null && selfSub != null) {
+          // Poll the self-marker every tick only while at least one ME readout is active. ATAK
+          // only fires OnPointChangedListener when the position changes, so polling keeps the ME
+          // row live when stationary without wasting CPU/allocations while hidden.
+          boolean meActive =
+              widget != null
+                  && (widget.isMeCoordShown()
+                      || (widget.isVisible() && activePrefs.addressRowMe()));
+          if (meActive && mapView != null && selfSub != null) {
             Marker self = mapView.getSelfMarker();
             if (self != null) {
               GeoPoint p = self.getPoint();
@@ -383,8 +401,8 @@ public class TwCoordMapComponent extends AbstractMapComponent {
                         Wgs84.Source.DEVICE_LOCATION));
               }
             }
+            selfSub.tickStaleCheck();
           }
-          if (selfSub != null) selfSub.tickStaleCheck();
           if (ui != null) ui.postDelayed(this, SELF_TICK_MS);
         }
       };
@@ -501,7 +519,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
     addressLookupExecutor =
         Executors.newSingleThreadScheduledExecutor(
             r -> {
-              Thread t = new Thread(r, "twcoord-address-lookup");
+              Thread t = new Thread(r, "twcoord-address-row-debounce");
               t.setDaemon(true);
               return t;
             });
@@ -562,7 +580,15 @@ public class TwCoordMapComponent extends AbstractMapComponent {
               runnable -> view.post(runnable),
               new com.atakmap.android.twcoord.address.lookup.DefaultAddressLookupService
                   .RegistryQueryEngine(
-                  new com.atakmap.android.twcoord.address.lookup.TaiwanAddressParser()),
+                  new com.atakmap.android.twcoord.address.lookup.TaiwanAddressParser(),
+                  point -> {
+                    com.atakmap.android.twcoord.address.boundary.TownshipBoundaryFacade boundary =
+                        boundaryFacadeOrRemount();
+                    return boundary == null
+                        ? com.atakmap.android.twcoord.address.boundary.LocalityResult.none()
+                        : boundary.localityAt(
+                            point.latitudeDeg(), point.longitudeDeg(), 1000.0 /* coastal snap */);
+                  }),
               32,
               () -> {
                 android.content.Context assetContext =
@@ -830,6 +856,8 @@ public class TwCoordMapComponent extends AbstractMapComponent {
     staticAddressRegistry = null;
     staticAddressCoordinator = null;
     ToolsPreferenceFragment.unregister(PREF_KEY);
+    TwCoordPreferenceFragment.clearPluginContext();
+    prefFragment = null;
     if (ui != null) ui.removeCallbacks(selfTick);
     if (view != null) {
       view.getMapEventDispatcher().removeMapEventListener(MapEvent.MAP_MOVED, mapCentreListener);
@@ -859,6 +887,11 @@ public class TwCoordMapComponent extends AbstractMapComponent {
       widget.detach();
       widget = null;
     }
+    this.lastClickedTarget = null;
+    this.lastMapLine = null;
+    this.lastMeLine = null;
+    this.lastTargetLine = null;
+    this.lastMeFix = null;
     this.selfSub = null;
     this.ui = null;
     this.mapView = null;
@@ -903,21 +936,26 @@ public class TwCoordMapComponent extends AbstractMapComponent {
 
   private void renderMapCentre() {
     if (mapView == null || widget == null || strings == null) return;
+    boolean coordShown = widget.isMapCoordShown();
+    boolean addrEnabled = widget.isVisible() && activePrefs.addressRowMap();
+    if (!coordShown && !addrEnabled) return;
     GeoPoint centre = mapView.getPoint().get();
     if (centre == null) return;
-    Wgs84 fix =
-        new Wgs84(
-            centre.getLatitude(),
-            centre.getLongitude(),
-            System.currentTimeMillis(),
-            Wgs84.Source.MAP_CENTRE);
-    ConversionResult result = converter.convert(fix, activePrefs.coordUnit());
-    DisplayLine line =
-        formatter.format(Wgs84.Source.MAP_CENTRE, result, activePrefs.coordUnit(), strings);
-    lastMapLine = line;
-    widget.render(lastMapLine, lastMeLine, lastTargetLine);
+    if (coordShown) {
+      Wgs84 fix =
+          new Wgs84(
+              centre.getLatitude(),
+              centre.getLongitude(),
+              System.currentTimeMillis(),
+              Wgs84.Source.MAP_CENTRE);
+      ConversionResult result = converter.convert(fix, activePrefs.coordUnit());
+      DisplayLine line =
+          formatter.format(Wgs84.Source.MAP_CENTRE, result, activePrefs.coordUnit(), strings);
+      lastMapLine = line;
+      widget.render(lastMapLine, lastMeLine, lastTargetLine);
+    }
     // Feature 004 — feed the address subsystem so the MAP address row updates.
-    if (addressSubsystem != null && widget.isVisible()) {
+    if (addrEnabled && addressSubsystem != null) {
       try {
         addressSubsystem.onCoord(
             AddressSubsystem.Row.MAP, centre.getLatitude(), centre.getLongitude());
@@ -929,32 +967,55 @@ public class TwCoordMapComponent extends AbstractMapComponent {
 
   /**
    * Re-render the me row after a preference change, reusing the last fix if any. If we have no me
-   * state yet (no GPS event ever arrived), leave the row blank.
+   * state yet (no GPS event ever arrived), attempt to seed from the self-marker.
    */
   private void renderMeFromLastKnown() {
     if (widget == null || strings == null) return;
-    if (lastMeLine == null) return;
-    // Easiest: re-issue the cached me-line through the formatter using the new unit/language.
-    // We don't carry the original Wgs84, so for OK rows we keep the previous value; for NO_FIX /
-    // NO_PERMISSION rows we just relabel.
-    if (lastMeLine.state() == DisplayLine.State.NO_FIX
-        || lastMeLine.state() == DisplayLine.State.NO_PERMISSION) {
-      DisplayLine.State state =
-          mePermissionDenied ? DisplayLine.State.NO_PERMISSION : DisplayLine.State.NO_FIX;
-      String value = mePermissionDenied ? strings.stateNoPermission() : strings.stateNoFix();
-      lastMeLine =
-          new DisplayLine(strings.labelMe(), unitTagFor(activePrefs.coordUnit()), value, "", state);
-    } else {
-      // OK row: rebuild label/unitTag wording in case language changed; keep numeric value.
-      lastMeLine =
-          new DisplayLine(
-              strings.labelMe(),
-              unitTagFor(activePrefs.coordUnit()),
-              lastMeLine.value(),
-              lastMeLine.fallback(),
-              lastMeLine.state());
+    boolean coordShown = widget.isMeCoordShown();
+    boolean addrEnabled = widget.isVisible() && activePrefs.addressRowMe();
+    if (!coordShown && !addrEnabled) return;
+    if (lastMeFix != null && !meStale) {
+      if (coordShown) {
+        ConversionResult result = converter.convert(lastMeFix, activePrefs.coordUnit());
+        lastMeLine =
+            formatter.format(
+                Wgs84.Source.DEVICE_LOCATION, result, activePrefs.coordUnit(), strings);
+        widget.render(lastMapLine, lastMeLine, lastTargetLine);
+      }
+      if (addrEnabled && addressSubsystem != null) {
+        try {
+          addressSubsystem.onCoord(
+              AddressSubsystem.Row.ME, lastMeFix.latitudeDeg(), lastMeFix.longitudeDeg());
+        } catch (Throwable t) {
+          android.util.Log.w("TwCoordMapComponent", "onCoord(ME) threw", t);
+        }
+      }
+      return;
     }
-    widget.render(lastMapLine, lastMeLine, lastTargetLine);
+    if (lastMeLine == null) {
+      seedSelfRow();
+      return;
+    }
+    if (coordShown) {
+      if (lastMeLine.state() == DisplayLine.State.NO_FIX
+          || lastMeLine.state() == DisplayLine.State.NO_PERMISSION) {
+        DisplayLine.State state =
+            mePermissionDenied ? DisplayLine.State.NO_PERMISSION : DisplayLine.State.NO_FIX;
+        String value = mePermissionDenied ? strings.stateNoPermission() : strings.stateNoFix();
+        lastMeLine =
+            new DisplayLine(
+                strings.labelMe(), unitTagFor(activePrefs.coordUnit()), value, "", state);
+      } else {
+        lastMeLine =
+            new DisplayLine(
+                strings.labelMe(),
+                unitTagFor(activePrefs.coordUnit()),
+                lastMeLine.value(),
+                lastMeLine.fallback(),
+                lastMeLine.state());
+      }
+      widget.render(lastMapLine, lastMeLine, lastTargetLine);
+    }
   }
 
   /** Push the master readout switch and the three coordinate-row switches into the widget. */
@@ -982,6 +1043,8 @@ public class TwCoordMapComponent extends AbstractMapComponent {
 
   private void renderTargetFrom(PointMapItem item) {
     if (item == null || widget == null || strings == null) return;
+    boolean masterVisible = widget.isVisible();
+    boolean addrEnabled = masterVisible && activePrefs.addressRowTarget();
     GeoPoint p = item.getPoint();
     if (p == null) return;
     Wgs84 fix =
@@ -992,7 +1055,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         formatter.format(Wgs84.Source.COT_TARGET, result, activePrefs.coordUnit(), strings);
     widget.render(null, null, lastTargetLine);
     // Feature 004 — feed the address subsystem so the TGT address row updates.
-    if (addressSubsystem != null && widget.isVisible()) {
+    if (addrEnabled && addressSubsystem != null) {
       try {
         addressSubsystem.onCoord(AddressSubsystem.Row.TGT, p.getLatitude(), p.getLongitude());
       } catch (Throwable t) {

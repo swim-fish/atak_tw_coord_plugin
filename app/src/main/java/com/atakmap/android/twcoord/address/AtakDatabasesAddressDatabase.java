@@ -347,12 +347,20 @@ public final class AtakDatabasesAddressDatabase implements AddressDatabaseFacade
 
   /** Production factory wired in {@code TwCoordMapComponent}. */
   public static final class Factory implements AddressDatabaseFacade.Factory {
+    /** Bound per-connection SQLite page cache (~1 MiB) so 22 mounted counties stay bounded. */
+    private static final String PRAGMA_CACHE_SIZE = "PRAGMA cache_size = -1024";
+
     @Override
     public AddressDatabaseFacade open(File dbFile) {
       if (dbFile == null || !dbFile.isFile()) return null;
       try {
         DatabaseIface db = Databases.openDatabase(dbFile.getAbsolutePath(), true);
         if (db == null) return null;
+        try (CursorIface ignored = db.query(PRAGMA_CACHE_SIZE, null)) {
+          ignored.moveToNext();
+        } catch (Throwable ignored) {
+          // Best-effort memory cap; non-fatal if host SQLite wrapper rejects PRAGMA queries.
+        }
         return new AtakDatabasesAddressDatabase(db);
       } catch (Throwable t) {
         Log.w(TAG, "Factory.open(" + dbFile + ") threw", t);

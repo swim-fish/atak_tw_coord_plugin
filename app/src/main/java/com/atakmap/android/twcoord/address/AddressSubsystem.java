@@ -60,8 +60,10 @@ public final class AddressSubsystem implements AutoCloseable {
 
   private final EnumMap<Row, Boolean> enabled = new EnumMap<>(Row.class);
   private final EnumMap<Row, ScheduledFuture<?>> inflight = new EnumMap<>(Row.class);
+  private final Object sharedStateLock = new Object();
   private final EnumMap<Row, LookupHandle> sharedInflight = new EnumMap<>(Row.class);
   private final EnumMap<Row, LookupIdentity> sharedIdentity = new EnumMap<>(Row.class);
+  private final EnumMap<Row, LastCoord> lastQueriedCoord = new EnumMap<>(Row.class);
   private final EnumMap<Row, AtomicLong> rowGeneration = new EnumMap<>(Row.class);
   private final EnumMap<Row, AddressRowState> lastState = new EnumMap<>(Row.class);
   private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
@@ -102,6 +104,22 @@ public final class AddressSubsystem implements AutoCloseable {
 
   /** Production lookup radius (research.md §R4). */
   private static final double LOOKUP_RADIUS_M = 500.0;
+
+  /**
+   * Minimum displacement before a row re-triggers reverse lookup. Avoids redundant 1 Hz SQLite
+   * queries when stationary (ME selfTick) or micro-jittering on the map.
+   */
+  static final double COORD_DEDUP_METERS = 2.0;
+
+  private static final class LastCoord {
+    final double lat;
+    final double lon;
+
+    LastCoord(double lat, double lon) {
+      this.lat = lat;
+      this.lon = lon;
+    }
+  }
 
   /**
    * Below this query-to-record distance the on-map address row shows no direction arrow — the
@@ -183,7 +201,13 @@ public final class AddressSubsystem implements AutoCloseable {
    * {@link #runLookup} entry).
    */
   public void setConfidenceThresholds(ConfidenceThresholds thresholds) {
-    this.confidenceThresholds = thresholds != null ? thresholds : ConfidenceThresholds.TIGHT;
+    ConfidenceThresholds next = thresholds != null ? thresholds : ConfidenceThresholds.TIGHT;
+    if (this.confidenceThresholds != next) {
+      this.confidenceThresholds = next;
+      synchronized (sharedStateLock) {
+        lastQueriedCoord.clear();
+      }
+    }
   }
 
   public void setRowEnabled(Row row, boolean en) {
@@ -191,6 +215,9 @@ public final class AddressSubsystem implements AutoCloseable {
     enabled.put(row, en);
     if (!en) {
       cancelInflight(row);
+      synchronized (sharedStateLock) {
+        lastQueriedCoord.remove(row);
+      }
       emit(row, AddressRowState.hidden());
     }
   }
@@ -203,6 +230,9 @@ public final class AddressSubsystem implements AutoCloseable {
   public void clearRow(Row row) {
     Objects.requireNonNull(row, "row");
     cancelInflight(row);
+    synchronized (sharedStateLock) {
+      lastQueriedCoord.remove(row);
+    }
     emit(row, AddressRowState.hidden());
   }
 
@@ -212,17 +242,33 @@ public final class AddressSubsystem implements AutoCloseable {
       // Disabled rows stay Hidden; no work to do.
       return;
     }
-    long generation = cancelInflight(row);
     if (!hasAnyActiveDataset()) {
+      cancelInflight(row);
+      synchronized (sharedStateLock) {
+        lastQueriedCoord.remove(row);
+      }
       // No dataset → Hidden (contract §State derivation).
       emit(row, AddressRowState.hidden());
       return;
     }
 
+    AddressRowState prev = lastState.get(row);
+    synchronized (sharedStateLock) {
+      LastCoord prevCoord = lastQueriedCoord.get(row);
+      if (prevCoord != null
+          && prev != null
+          && !prev.isHidden()
+          && haversineMeters(prevCoord.lat, prevCoord.lon, lat, lon) < COORD_DEDUP_METERS) {
+        return;
+      }
+      lastQueriedCoord.put(row, new LastCoord(lat, lon));
+    }
+
+    long generation = cancelInflight(row);
+
     // First lookup for this row after activation / re-enable → show Loading until the
     // background task fires. If a Text(...) or EmptyState is already shown, skip the
     // Loading flash to avoid flicker on every coord update.
-    AddressRowState prev = lastState.get(row);
     if (prev == null || prev.isHidden()) {
       emit(row, AddressRowState.loading());
     }
@@ -258,6 +304,9 @@ public final class AddressSubsystem implements AutoCloseable {
     // coord refresh resolves a fresh address. If no dataset is active (removal, or files vanished
     // — see US4 / SC-005), every row goes straight to Hidden so the address line disappears
     // without a misleading "Loading…" flash that would never resolve.
+    synchronized (sharedStateLock) {
+      lastQueriedCoord.clear();
+    }
     for (Row r : Row.values()) {
       cancelInflight(r);
       if (!Boolean.TRUE.equals(enabled.get(r)) || !hasDataset) {
@@ -325,15 +374,18 @@ public final class AddressSubsystem implements AutoCloseable {
 
   private void runSharedLookup(
       AddressLookupService service, Row row, double lat, double lon, long generation) {
-    if (!isCurrent(row, generation)) return;
-    long revision = ++sharedRequestRevision;
-    LookupIdentity identity =
-        new LookupIdentity(
-            "widget-" + row + "-" + revision,
-            1L,
-            revision,
-            service.availability().datasetRevision());
-    sharedIdentity.put(row, identity);
+    LookupIdentity identity;
+    synchronized (sharedStateLock) {
+      if (!isCurrent(row, generation)) return;
+      long revision = ++sharedRequestRevision;
+      identity =
+          new LookupIdentity(
+              "widget-" + row + "-" + revision,
+              1L,
+              revision,
+              service.availability().datasetRevision());
+      sharedIdentity.put(row, identity);
+    }
     Wgs84 query =
         new Wgs84(
             lat,
@@ -349,20 +401,38 @@ public final class AddressSubsystem implements AutoCloseable {
           service.reverse(
               request,
               result -> {
-                if (!identity.equals(sharedIdentity.get(row)) || !isCurrent(row, generation))
-                  return;
-                sharedIdentity.remove(row);
-                sharedInflight.remove(row);
+                boolean matches;
+                synchronized (sharedStateLock) {
+                  matches = identity.equals(sharedIdentity.get(row)) && isCurrent(row, generation);
+                  if (matches) {
+                    sharedIdentity.remove(row);
+                    sharedInflight.remove(row);
+                    // A failed lookup must stay retryable from the same (stationary) coordinate.
+                    if (result == null || result.status() == ReverseAddressResult.Status.FAILURE) {
+                      lastQueriedCoord.remove(row);
+                    }
+                  }
+                }
+                if (!matches) return;
                 AddressRowState state = mapReverseResultToState(result, lat, lon);
                 uiPoster.accept(() -> emitIfCurrent(row, generation, state));
               });
     } catch (RuntimeException failure) {
-      sharedIdentity.remove(row);
+      synchronized (sharedStateLock) {
+        if (identity.equals(sharedIdentity.get(row))) {
+          sharedIdentity.remove(row);
+          lastQueriedCoord.remove(row);
+        }
+      }
       uiPoster.accept(() -> emitIfCurrent(row, generation, AddressRowState.emptyState()));
       return;
     }
-    if (identity.equals(sharedIdentity.get(row))) sharedInflight.put(row, submitted);
-    else submitted.cancel();
+    boolean keep;
+    synchronized (sharedStateLock) {
+      keep = identity.equals(sharedIdentity.get(row)) && isCurrent(row, generation);
+      if (keep) sharedInflight.put(row, submitted);
+    }
+    if (!keep) submitted.cancel();
   }
 
   private AddressRowState mapReverseResultToState(
@@ -566,8 +636,11 @@ public final class AddressSubsystem implements AutoCloseable {
     long generation = rowGeneration.get(row).incrementAndGet();
     ScheduledFuture<?> f = inflight.remove(row);
     if (f != null) f.cancel(false);
-    sharedIdentity.remove(row);
-    LookupHandle handle = sharedInflight.remove(row);
+    LookupHandle handle;
+    synchronized (sharedStateLock) {
+      sharedIdentity.remove(row);
+      handle = sharedInflight.remove(row);
+    }
     if (handle != null) handle.cancel();
     return generation;
   }

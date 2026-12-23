@@ -3,6 +3,8 @@ package com.atakmap.android.twcoord.address;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -35,6 +37,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.After;
 import org.junit.Before;
@@ -357,6 +360,122 @@ public final class AddressSubsystemTest {
     assertThat(shared.lastRequest.consumerKey()).isEqualTo("widget-MAP");
     shared.complete("臺中市南屯區黎明路2段130號");
     assertThat(lastEmissionFor(AddressSubsystem.Row.MAP).isText()).isTrue();
+    s.close();
+  }
+
+  @Test
+  public void onCoord_skipsRedundantLookupWhenDisplacementBelowThreshold() {
+    when(facade.nearestWithin(anyDouble(), anyDouble(), anyDouble()))
+        .thenReturn(new AddressRecord(24.15, 120.65, "台中市", "台中市"));
+    AddressSubsystem s = makeSubsystem();
+    s.setRowEnabled(AddressSubsystem.Row.ME, true);
+
+    s.onCoord(AddressSubsystem.Row.ME, 24.15, 120.65);
+    exec.advanceBy(DEBOUNCE);
+    // Identical coordinate and ~0.5 m micro-jitter MUST be skipped.
+    s.onCoord(AddressSubsystem.Row.ME, 24.15, 120.65);
+    s.onCoord(AddressSubsystem.Row.ME, 24.150004, 120.65);
+    exec.advanceBy(DEBOUNCE);
+    verify(facade, times(1)).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+
+    // Moving > 2 m triggers a fresh lookup.
+    s.onCoord(AddressSubsystem.Row.ME, 24.15005, 120.65);
+    exec.advanceBy(DEBOUNCE);
+    verify(facade, times(2)).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+    s.close();
+  }
+
+  @Test
+  public void onCoord_reQueriesSameCoordAfterClearOrConfidenceOrDatasetChange() {
+    when(facade.nearestWithin(anyDouble(), anyDouble(), anyDouble()))
+        .thenReturn(new AddressRecord(24.15, 120.65, "台中市", "台中市"));
+    AddressSubsystem s = makeSubsystem();
+    s.setRowEnabled(AddressSubsystem.Row.ME, true);
+
+    s.onCoord(AddressSubsystem.Row.ME, 24.15, 120.65);
+    exec.advanceBy(DEBOUNCE);
+    verify(facade, times(1)).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+
+    s.clearRow(AddressSubsystem.Row.ME);
+    s.onCoord(AddressSubsystem.Row.ME, 24.15, 120.65);
+    exec.advanceBy(DEBOUNCE);
+    verify(facade, times(2)).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+
+    s.setConfidenceThresholds(ConfidenceThresholds.LOOSE);
+    s.onCoord(AddressSubsystem.Row.ME, 24.15, 120.65);
+    exec.advanceBy(DEBOUNCE);
+    verify(facade, times(3)).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+
+    s.onActiveDatasetChanged();
+    s.onCoord(AddressSubsystem.Row.ME, 24.15, 120.65);
+    exec.advanceBy(DEBOUNCE);
+    verify(facade, times(4)).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+    s.close();
+  }
+
+  @Test
+  public void onCoord_retriesStationaryCoordAfterFailureResult() {
+    AddressLookupService service = mock(AddressLookupService.class, RETURNS_DEEP_STUBS);
+    AtomicInteger calls = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              ReverseAddressRequest request = invocation.getArgument(0);
+              Consumer<ReverseAddressResult> callback = invocation.getArgument(1);
+              if (calls.incrementAndGet() == 1) {
+                callback.accept(
+                    ReverseAddressResult.failure(
+                        request.identity(), request.queryPoint(), new RuntimeException("x")));
+              } else {
+                callback.accept(
+                    ReverseAddressResult.noMatch(request.identity(), request.queryPoint()));
+              }
+              return mock(LookupHandle.class);
+            })
+        .when(service)
+        .reverse(any(), any());
+    AddressSubsystem s = makeSubsystem();
+    s.setLookupService(service);
+    s.setRowEnabled(AddressSubsystem.Row.ME, true);
+
+    // Stationary: the failure is retried once, then the completed no-match is not repeated.
+    for (int tick = 0; tick < 4; tick++) {
+      s.onCoord(AddressSubsystem.Row.ME, 24.15, 120.65);
+      exec.advanceBy(DEBOUNCE);
+    }
+
+    assertThat(calls.get()).isEqualTo(2);
+    s.close();
+  }
+
+  @Test
+  public void onCoord_retriesStationaryCoordAfterLookupThrows() {
+    AddressLookupService service = mock(AddressLookupService.class, RETURNS_DEEP_STUBS);
+    AtomicInteger calls = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              ReverseAddressRequest request = invocation.getArgument(0);
+              Consumer<ReverseAddressResult> callback = invocation.getArgument(1);
+              if (calls.incrementAndGet() == 1) {
+                throw new IllegalStateException("transient");
+              } else {
+                callback.accept(
+                    ReverseAddressResult.noMatch(request.identity(), request.queryPoint()));
+              }
+              return mock(LookupHandle.class);
+            })
+        .when(service)
+        .reverse(any(), any());
+    AddressSubsystem s = makeSubsystem();
+    s.setLookupService(service);
+    s.setRowEnabled(AddressSubsystem.Row.ME, true);
+
+    // Stationary: the failure is retried once, then the completed no-match is not repeated.
+    for (int tick = 0; tick < 4; tick++) {
+      s.onCoord(AddressSubsystem.Row.ME, 24.15, 120.65);
+      exec.advanceBy(DEBOUNCE);
+    }
+
+    assertThat(calls.get()).isEqualTo(2);
     s.close();
   }
 

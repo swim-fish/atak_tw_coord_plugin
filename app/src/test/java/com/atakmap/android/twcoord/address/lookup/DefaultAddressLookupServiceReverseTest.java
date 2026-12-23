@@ -1,7 +1,9 @@
 package com.atakmap.android.twcoord.address.lookup;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -12,8 +14,11 @@ import com.atakmap.android.twcoord.address.AddressRecord;
 import com.atakmap.android.twcoord.address.CountyActiveDataset;
 import com.atakmap.android.twcoord.address.GeneratorMetadata;
 import com.atakmap.android.twcoord.address.ImportedManifest;
+import com.atakmap.android.twcoord.address.boundary.LocalityResult;
 import com.atakmap.android.twcoord.coord.Wgs84;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -107,6 +112,71 @@ public final class DefaultAddressLookupServiceReverseTest {
 
     assertThat(callbacks).hasValue(0);
     service.close();
+  }
+
+  @Test
+  public void reverseScopedByBoundaryQueriesOnlyMatchingCounty() {
+    AddressDatabaseFacade taichung = mock(AddressDatabaseFacade.class);
+    AddressDatabaseFacade changhua = mock(AddressDatabaseFacade.class);
+    when(taichung.nearestWithin(24.14, 120.67, 500d))
+        .thenReturn(new AddressRecord(24.1401, 120.6701, "臺中市西區台灣大道二段1號", "same"));
+    Map<String, CountyActiveDataset> datasets = new LinkedHashMap<>();
+    datasets.put("台中市", dataset("台中市", taichung));
+    datasets.put("彰化縣", dataset("彰化縣", changhua));
+    ActiveDatasetRegistry.ReadSession session = mock(ActiveDatasetRegistry.ReadSession.class);
+    when(session.datasets()).thenReturn(datasets);
+
+    DefaultAddressLookupService.RegistryQueryEngine engine =
+        new DefaultAddressLookupService.RegistryQueryEngine(
+            new TaiwanAddressParser(), ignored -> LocalityResult.full("臺中市", "西區"));
+    ReverseAddressResult result =
+        engine.reverse(
+            request(new Wgs84(24.14, 120.67, 1L, Wgs84.Source.MAP_CENTRE), 500d), session);
+
+    assertThat(result.status()).isEqualTo(ReverseAddressResult.Status.FOUND);
+    verify(taichung).nearestWithin(24.14, 120.67, 500d);
+    verify(changhua, never()).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+  }
+
+  @Test
+  public void reverseScopedByBoundarySkipsFanOutWhenDetectedCountyNotInstalled() {
+    AddressDatabaseFacade taichung = mock(AddressDatabaseFacade.class);
+    CountyActiveDataset taichungDataset = dataset("台中市", taichung);
+    ActiveDatasetRegistry.ReadSession session = mock(ActiveDatasetRegistry.ReadSession.class);
+    when(session.datasets()).thenReturn(Collections.singletonMap("台中市", taichungDataset));
+
+    DefaultAddressLookupService.RegistryQueryEngine engine =
+        new DefaultAddressLookupService.RegistryQueryEngine(
+            new TaiwanAddressParser(), ignored -> LocalityResult.full("雲林縣", "斗六市"));
+    ReverseAddressResult result =
+        engine.reverse(
+            request(new Wgs84(23.71, 120.54, 1L, Wgs84.Source.MAP_CENTRE), 500d), session);
+
+    assertThat(result.status()).isEqualTo(ReverseAddressResult.Status.NO_MATCH);
+    verify(taichung, never()).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+  }
+
+  @Test
+  public void reverseFallsBackToFanOutWhenBoundaryThrows() {
+    AddressDatabaseFacade taichung = mock(AddressDatabaseFacade.class);
+    when(taichung.nearestWithin(24.14, 120.67, 500d))
+        .thenReturn(new AddressRecord(24.1401, 120.6701, "臺中市西區台灣大道二段1號", "same"));
+    CountyActiveDataset taichungDataset = dataset("台中市", taichung);
+    ActiveDatasetRegistry.ReadSession session = mock(ActiveDatasetRegistry.ReadSession.class);
+    when(session.datasets()).thenReturn(Collections.singletonMap("台中市", taichungDataset));
+
+    DefaultAddressLookupService.RegistryQueryEngine engine =
+        new DefaultAddressLookupService.RegistryQueryEngine(
+            new TaiwanAddressParser(),
+            ignored -> {
+              throw new RuntimeException("simulated boundary error");
+            });
+    ReverseAddressResult result =
+        engine.reverse(
+            request(new Wgs84(24.14, 120.67, 1L, Wgs84.Source.MAP_CENTRE), 500d), session);
+
+    assertThat(result.status()).isEqualTo(ReverseAddressResult.Status.FOUND);
+    verify(taichung).nearestWithin(24.14, 120.67, 500d);
   }
 
   private static ReverseAddressRequest request(Wgs84 point, double radius) {

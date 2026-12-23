@@ -71,9 +71,17 @@ public final class DefaultAddressLookupService implements AddressLookupService {
   public static final class RegistryQueryEngine implements QueryEngine {
     private static final Pattern BARE_HOUSE_NUMBER = Pattern.compile("^\\d+(?:之\\d+)?$");
     private final TaiwanAddressParser parser;
+    private final MapLocalityResolver reverseLocalityResolver;
 
     public RegistryQueryEngine(TaiwanAddressParser parser) {
+      this(parser, MapLocalityResolver.none());
+    }
+
+    public RegistryQueryEngine(
+        TaiwanAddressParser parser, MapLocalityResolver reverseLocalityResolver) {
       this.parser = Objects.requireNonNull(parser, "parser");
+      this.reverseLocalityResolver =
+          reverseLocalityResolver != null ? reverseLocalityResolver : MapLocalityResolver.none();
     }
 
     @Override
@@ -162,20 +170,51 @@ public final class DefaultAddressLookupService implements AddressLookupService {
       if (session.datasets().isEmpty()) {
         return ReverseAddressResult.noDataset(request.identity(), request.queryPoint());
       }
+      Wgs84 query = request.queryPoint();
       CountyActiveDataset bestDataset = null;
       AddressRecord bestRecord = null;
       double bestDistance = request.radiusMeters();
-      Wgs84 query = request.queryPoint();
-      for (CountyActiveDataset active : session.datasets().values()) {
+
+      // Prefer county-scoped lookup via the township boundary when available so reverse lookups
+      // touch only the single containing county's SQLite facade instead of warming all 22 caches.
+      LocalityResult locality = null;
+      try {
+        locality = reverseLocalityResolver.resolve(query);
+      } catch (Throwable failure) {
+        Log.w(TAG, "reverse locality resolution failed; falling back to fan-out", failure);
+      }
+      if (locality != null && locality.hasCounty()) {
+        CountyActiveDataset scoped = datasetForCounty(session.datasets(), locality.county());
+        if (scoped == null) {
+          return ReverseAddressResult.noMatch(request.identity(), query);
+        }
         AddressRecord record =
-            active.facade().nearestWithin(query.latitudeDeg(), query.longitudeDeg(), bestDistance);
-        if (record == null) continue;
-        double distance =
-            haversineMeters(query.latitudeDeg(), query.longitudeDeg(), record.lat(), record.lon());
-        if (distance > bestDistance) continue;
-        bestDataset = active;
-        bestRecord = record;
-        bestDistance = distance;
+            scoped.facade().nearestWithin(query.latitudeDeg(), query.longitudeDeg(), bestDistance);
+        if (record != null) {
+          double distance =
+              haversineMeters(
+                  query.latitudeDeg(), query.longitudeDeg(), record.lat(), record.lon());
+          if (distance <= bestDistance) {
+            bestDataset = scoped;
+            bestRecord = record;
+            bestDistance = distance;
+          }
+        }
+      } else {
+        for (CountyActiveDataset active : session.datasets().values()) {
+          AddressRecord record =
+              active
+                  .facade()
+                  .nearestWithin(query.latitudeDeg(), query.longitudeDeg(), bestDistance);
+          if (record == null) continue;
+          double distance =
+              haversineMeters(
+                  query.latitudeDeg(), query.longitudeDeg(), record.lat(), record.lon());
+          if (distance > bestDistance) continue;
+          bestDataset = active;
+          bestRecord = record;
+          bestDistance = distance;
+        }
       }
       if (bestRecord == null || bestDataset == null) {
         return ReverseAddressResult.noMatch(request.identity(), query);

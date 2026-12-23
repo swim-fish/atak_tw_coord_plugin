@@ -92,6 +92,11 @@ public final class FallbackSqliteFactory implements AddressDatabaseFacade.Factor
               null,
               io.requery.android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
       if (db == null) return null;
+      try (android.database.Cursor ignored = db.rawQuery("PRAGMA cache_size = -1024", null)) {
+        ignored.moveToNext();
+      } catch (Throwable ignored) {
+        // Best-effort per-connection native page-cache bound.
+      }
       return new RequeryAddressDatabase(db);
     }
   }

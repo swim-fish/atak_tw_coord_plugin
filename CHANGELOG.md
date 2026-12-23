@@ -7,6 +7,22 @@ follows Semantic Versioning. Per-feature design records live under
 
 ## [Unreleased]
 
+### Changed
+
+- Reduced idle work: address rows no longer repeat a lookup until the position
+  moves 2 m, hidden readouts skip coordinate conversion, and map-move events
+  are merged into one refresh per frame.
+- On-map address lookups query only the county containing the point when
+  boundary data is installed. If that county has no dataset, the row shows no
+  address instead of one from a neighbouring county.
+
+### Fixed
+
+- Boundary lookups offshore no longer load every township polygon, and parsed
+  polygons are kept in a small bounded cache.
+- Plugin teardown releases the settings context and the last tapped map item.
+- Changing the coordinate unit now recalculates the ME coordinate immediately.
+
 ## [1.6.0] — 2026-12-10 — Per-location coordinate rows
 
 ### Added

@@ -1,6 +1,7 @@
 package com.atakmap.android.twcoord.address.boundary;
 
 import android.database.Cursor;
+import com.atakmap.android.twcoord.address.geo.BoundaryGeometry;
 import com.atakmap.coremap.log.Log;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,21 @@ public final class SqliteTownshipBoundaryFacade implements TownshipBoundaryFacad
   }
 
   private final CursorQuerier db;
+  private final BoundaryResolver.GeometryCache geometryCache = new BoundaryResolver.GeometryCache();
+  private volatile Boolean rtreePrefilterUsable;
+  private final BoundaryResolver.RowSource rowSource =
+      new BoundaryResolver.RowSource() {
+        @Override
+        public List<BoundaryResolver.Row> rowsInBbox(
+            int adminLevel, double lat, double lon, double padDeg) {
+          return SqliteTownshipBoundaryFacade.this.rowsInBbox(adminLevel, lat, lon, padDeg);
+        }
+
+        @Override
+        public BoundaryGeometry geometryOf(long id) {
+          return geometryCache.getOrLoad(id, () -> readWkb(id));
+        }
+      };
 
   public SqliteTownshipBoundaryFacade(CursorQuerier db) {
     this.db = db;
@@ -35,19 +51,41 @@ public final class SqliteTownshipBoundaryFacade implements TownshipBoundaryFacad
 
   @Override
   public LocalityResult localityAt(double lat, double lon, double snapMeters) {
-    return BoundaryResolver.resolve(this::rowsInBbox, lat, lon, snapMeters);
+    return BoundaryResolver.resolve(rowSource, lat, lon, snapMeters);
+  }
+
+  private boolean isRtreePrefilterUsable() {
+    Boolean cached = rtreePrefilterUsable;
+    if (cached != null) return cached;
+    boolean usable = false;
+    try (Cursor c =
+        db.rawQuery(
+            "SELECT 1 FROM townships t JOIN townships_rtree r ON r.id = t.id"
+                + " WHERE r.min_lat <= CAST(? AS REAL) AND r.max_lat >= CAST(? AS REAL)"
+                + "   AND r.min_lon <= CAST(? AS REAL) AND r.max_lon >= CAST(? AS REAL) LIMIT 1",
+            new String[] {"90.0", "-90.0", "180.0", "-180.0"})) {
+      usable = c.moveToFirst();
+    } catch (Throwable t) {
+      Log.w(TAG, "rtree prefilter capability probe failed; falling back to level scan", t);
+      usable = false;
+    }
+    rtreePrefilterUsable = usable;
+    return usable;
   }
 
   private List<BoundaryResolver.Row> rowsInBbox(
       int adminLevel, double lat, double lon, double pad) {
+    if (!isRtreePrefilterUsable()) {
+      return allRowsAtLevel(adminLevel);
+    }
     List<BoundaryResolver.Row> out = new ArrayList<>();
     try (Cursor c =
         db.rawQuery(
-            "SELECT t.name_zh, t.county_zh, t.geometry_wkb"
+            "SELECT t.id, t.name_zh, t.county_zh"
                 + "  FROM townships t JOIN townships_rtree r ON r.id = t.id"
                 + " WHERE t.admin_level = ?"
-                + "   AND r.min_lat <= ? AND ? <= r.max_lat"
-                + "   AND r.min_lon <= ? AND ? <= r.max_lon",
+                + "   AND r.min_lat <= CAST(? AS REAL) AND r.max_lat >= CAST(? AS REAL)"
+                + "   AND r.min_lon <= CAST(? AS REAL) AND r.max_lon >= CAST(? AS REAL)",
             new String[] {
               Integer.toString(adminLevel),
               Double.toString(lat + pad),
@@ -56,23 +94,14 @@ public final class SqliteTownshipBoundaryFacade implements TownshipBoundaryFacad
               Double.toString(lon - pad)
             })) {
       while (c.moveToNext()) {
-        String name = c.isNull(0) ? null : c.getString(0);
-        String county = c.isNull(1) ? null : c.getString(1);
-        byte[] wkb = c.isNull(2) ? null : c.getBlob(2);
-        if (name == null || wkb == null) continue;
-        out.add(new BoundaryResolver.Row(name, county, wkb));
+        long id = c.getLong(0);
+        String name = c.isNull(1) ? null : c.getString(1);
+        String county = c.isNull(2) ? null : c.getString(2);
+        if (name == null) continue;
+        out.add(new BoundaryResolver.Row(id, name, county));
       }
     } catch (Throwable t) {
       Log.w(TAG, "rowsInBbox(level=" + adminLevel + ") threw", t);
-    }
-    // Resilience fallback (research R2 note): if the R*Tree prefilter yields nothing — a host whose
-    // SQLite can't read this DB's rtree shadow tables (e.g. Robolectric's xerial shadow, where the
-    // rtree JOIN returns zero rows) — scan the level's polygons directly so the WKB covers() test
-    // still resolves. The R*Tree is only a prefilter; covers() is the authority. In production
-    // ATAK-native SQLite the prefilter works and this branch is reached only for points genuinely
-    // outside every polygon at this level.
-    if (out.isEmpty()) {
-      out = allRowsAtLevel(adminLevel);
     }
     return out;
   }
@@ -81,19 +110,37 @@ public final class SqliteTownshipBoundaryFacade implements TownshipBoundaryFacad
     List<BoundaryResolver.Row> out = new ArrayList<>();
     try (Cursor c =
         db.rawQuery(
-            "SELECT name_zh, county_zh, geometry_wkb FROM townships WHERE admin_level = ?",
+            "SELECT id, name_zh, county_zh FROM townships WHERE admin_level = ?",
             new String[] {Integer.toString(adminLevel)})) {
       while (c.moveToNext()) {
-        String name = c.isNull(0) ? null : c.getString(0);
-        String county = c.isNull(1) ? null : c.getString(1);
-        byte[] wkb = c.isNull(2) ? null : c.getBlob(2);
-        if (name == null || wkb == null) continue;
-        out.add(new BoundaryResolver.Row(name, county, wkb));
+        long id = c.getLong(0);
+        String name = c.isNull(1) ? null : c.getString(1);
+        String county = c.isNull(2) ? null : c.getString(2);
+        if (name == null) continue;
+        out.add(new BoundaryResolver.Row(id, name, county));
       }
     } catch (Throwable t) {
       Log.w(TAG, "allRowsAtLevel(level=" + adminLevel + ") threw", t);
     }
     return out;
+  }
+
+  private byte[] readWkb(long id) {
+    try (Cursor c =
+        db.rawQuery(
+            "SELECT geometry_wkb FROM townships WHERE id = ?", new String[] {Long.toString(id)})) {
+      if (c.moveToNext() && !c.isNull(0)) {
+        return c.getBlob(0);
+      }
+    } catch (Throwable t) {
+      Log.w(TAG, "readWkb(id=" + id + ") threw", t);
+    }
+    return null;
+  }
+
+  /** Package-private diagnostic for tests verifying bounded LRU geometry caching. */
+  int cachedGeometryCount() {
+    return geometryCache.size();
   }
 
   @Override
@@ -125,6 +172,7 @@ public final class SqliteTownshipBoundaryFacade implements TownshipBoundaryFacad
 
   @Override
   public void close() {
+    geometryCache.clear();
     try {
       db.close();
     } catch (Throwable t) {

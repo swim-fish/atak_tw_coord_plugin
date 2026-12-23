@@ -130,7 +130,7 @@ public interface AddressDatabaseFacade extends AutoCloseable {
     String streetFragment =
         StreetTextNormaliser.fold(
             streetFamilyFragment(streetFragmentAfterLocality(draft.components().roadLocality())));
-    TaiwanAddressParser parser = new TaiwanAddressParser();
+    TaiwanAddressParser parser = ForwardCandidateSql.SHARED_PARSER;
 
     List<AddressCandidate> exact =
         exactOnly(

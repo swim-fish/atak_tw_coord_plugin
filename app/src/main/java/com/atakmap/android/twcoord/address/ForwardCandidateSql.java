@@ -13,6 +13,9 @@ import java.util.regex.Pattern;
 /** Cross-backend SQL builder for the bounded forward-address candidate pools. */
 final class ForwardCandidateSql {
 
+  static final com.atakmap.android.twcoord.address.lookup.TaiwanAddressParser SHARED_PARSER =
+      new com.atakmap.android.twcoord.address.lookup.TaiwanAddressParser();
+
   private static final String LOCATOR = "COALESCE(NULLIF(p.street, ''), p.area)";
   private static final String TAIL = "SUBSTR(COALESCE(p.name, ''), LENGTH(" + LOCATOR + ") + 1)";
   private static final String DIRECT =

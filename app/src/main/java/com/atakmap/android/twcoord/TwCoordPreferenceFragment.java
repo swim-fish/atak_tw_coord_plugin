@@ -62,6 +62,11 @@ public class TwCoordPreferenceFragment extends PluginPreferenceFragment
     TwCoordPreferenceFragment.pluginContext = pluginContext;
   }
 
+  /** Clears the static plugin Context holder on component teardown to avoid reload leaks. */
+  static void clearPluginContext() {
+    pluginContext = null;
+  }
+
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
@@ -101,7 +106,24 @@ public class TwCoordPreferenceFragment extends PluginPreferenceFragment
 
   @Override
   public void onSharedPreferenceChanged(SharedPreferences sp, String key) {
+    if (key != null && !isPluginPreferenceKey(key)) return;
     refreshAllSummaries();
+  }
+
+  static boolean isPluginPreferenceKey(String key) {
+    return com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_COORD_UNIT.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_UI_LANGUAGE.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_STALE_THRESHOLD.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_ADDRESS_ROW_ME.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_ADDRESS_ROW_TARGET.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_ADDRESS_ROW_MAP.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_ADDRESS_CONFIDENCE_PRESET.equals(
+            key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_SEARCH_RESULT_ORDERING.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_READOUT_VISIBLE.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_COORD_ROW_MAP.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_COORD_ROW_ME.equals(key)
+        || com.atakmap.android.twcoord.prefs.PreferenceStore.KEY_COORD_ROW_TARGET.equals(key);
   }
 
   @Override
