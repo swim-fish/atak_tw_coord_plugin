@@ -11,6 +11,7 @@ or changing the plugin.
 |---|---|---|
 | Understand the project and its current surfaces | [Project overview](overview.md) | [使用手冊](user-guide_zh.md) |
 | Install and operate the plugin | [User guide](user-guide.md) | [使用手冊](user-guide_zh.md) |
+| Read or change the PDF manual that ships in the APK | [Typst source](user_manual/usermanual.typ) | [Typst 原始檔](user_manual/usermanual-zh.typ) |
 | Enter a Taiwan address in ATAK Go To | [Native Taiwan Address](tw-addr-search.md) | [原生 Taiwan Address](tw-addr-search_zh.md) |
 | Import, replace, or remove offline address data | [Offline address data](tw-offline-addr.md) | [離線地址資料](tw-offline-addr_zh.md) |
 | Check supported coordinate systems and accuracy | [Coordinate systems and accuracy](reference/coordinate-systems.md) | — |

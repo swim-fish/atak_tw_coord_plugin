@@ -7,11 +7,27 @@ follows Semantic Versioning. Per-feature design records live under
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-24 — House numbers on the map
+
+### Added
+
+- Prototype, off by default: house numbers on the map at close zoom, read from
+  the offline address data. The text outline colour is selectable (yellow by
+  default), "+" after a number marks further addresses at the same position, and
+  tapping a label lists every full address there. The
+  switch and the colours are in the settings and on the TW Coordinates page in
+  the Tools menu.
+- English and Taiwan Traditional Chinese PDF user manuals with numbered
+  screenshots. The TPP build compiles them into the APK as
+  `assets/usermanual.pdf` and `assets/usermanual-zh.pdf` (ADR-0030).
+
 ### Changed
 
 - Reduced idle work: address rows no longer repeat a lookup until the position
   moves 2 m, hidden readouts skip coordinate conversion, and map-move events
   are merged into one refresh per frame.
+- Taiwan Traditional Chinese interface texts and guides follow the TAK glossary
+  terms for plug-in, marker, tab, readout and orange.
 - On-map address lookups query only the county containing the point when
   boundary data is installed. If that county has no dataset, or no house number
   lies within 500 m, the row shows the county and district instead of an address

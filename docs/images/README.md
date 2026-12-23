@@ -65,3 +65,16 @@ outside Git for local recovery.
   share the first equal-width row; road/locality and house-number/floor share
   the second. The crop excludes the map and coordinate readouts, and all four
   address values are redacted.
+
+## House-number images (v1.7.0)
+
+- `28-house-number-switch.jpg`, `29-house-numbers-map.jpg` and
+  `30-house-number-addresses.jpg` are ATAK-CIV 5.7.0.15 emulator captures, cropped
+  by `scripts/manual-figures.py`. `28` shows the top of the current TW Coordinates
+  page; `24-offline-address-data.png` predates its house-number card.
+- `29` and `30` show a position on purpose: it is a simulated GPS point in a public
+  street in Taichung with addresses from the open address data, not an operator's
+  location. The crops leave out the callsign panel, readouts and status bar.
+- The PDF manual keeps its own images in `docs/user_manual/img/`. They are regular
+  Git blobs, not LFS objects, because `git archive` must put the real bytes in the
+  TPP source zip.

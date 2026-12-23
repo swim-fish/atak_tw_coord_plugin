@@ -1,6 +1,6 @@
 # TW Coordinates Plugin — User Guide
 
-**Version:** v1.6.0
+**Version:** v1.7.0
 
 **Language:** English · [Taiwan Traditional Chinese](user-guide_zh.md)
 
@@ -8,6 +8,9 @@ TW Coordinates adds Taiwan coordinate and offline address support to ATAK.
 Coordinate and address entry are integrated into ATAK's native **Go To →
 Taiwan** pane. The plugin exposes one Tools item, **TW Coordinates**, for
 offline data management and settings.
+
+A PDF version with numbered screenshots ships with each release
+(`usermanual-v<VERSION>.pdf`) and inside the plugin APK.
 
 ## Choose a task
 
@@ -18,6 +21,7 @@ offline data management and settings.
 | Find a Taiwan address without a network | [Go to an offline address](#go-to-an-offline-address) |
 | Inspect a map item in Taiwan formats | [Convert a map item's coordinate](#convert-a-map-items-coordinate) |
 | Import, replace, or remove address data | [Manage offline address data](#manage-offline-address-data) |
+| Show house numbers on the map | [Show house numbers on the map](#show-house-numbers-on-the-map) |
 | Show, copy, or configure map readouts | [Use and configure map readouts](#use-and-configure-map-readouts) |
 | Recover from an error | [Troubleshooting](#troubleshooting) |
 
@@ -40,8 +44,8 @@ conversion or lookup.
 ### Prerequisites
 
 - An APK built for the target ATAK signing line.
-- An offline address bundle only if you need address search or address
-  readouts. Coordinate conversion does not require a dataset.
+- An offline address bundle only if you need address search, address
+  readouts, or house numbers. Coordinate conversion does not require a dataset.
 
 ### Install and verify
 
@@ -226,6 +230,42 @@ county both appear as active data.
 For supported bundles, storage planning, status fields, and import-error
 recovery, see [Offline address data](tw-offline-addr.md).
 
+## Show house numbers on the map
+
+House numbers help you find a door when the map is zoomed in close. They come
+from the imported address data. This function is a prototype and is off by
+default.
+
+1. Import the county that you need. See
+   [Manage offline address data](#manage-offline-address-data).
+2. Open Tools → **TW Coordinates** and turn on **Show house numbers on map**.
+3. Tap an outline color that stands out on your map. A check mark shows the
+   color in use.
+4. Close the page and zoom in until the scale bar shows about 100 m or less.
+5. Tap a number to read the full address.
+
+<p align="center">
+<img src="images/28-house-number-switch.jpg" alt="TW Coordinates page with the settings button, the house-number switch, six outline colors, and the storage summary" width="600"><br>
+<sub>The switch and the colors are also in TW Coordinates settings.</sub>
+</p>
+
+- Only the number is shown: `6-1` is No. 6-1 (6 號之 1).
+- `+` after a number means that more addresses are recorded at the same
+  position. Tap the number to list them.
+- Where numbers would overlap, some are left out. Zoom in to see more.
+- A number is drawn at the position recorded in the address data, which can
+  differ from the door itself. Confirm on site.
+
+<p align="center">
+<img src="images/29-house-numbers-map.jpg" alt="House numbers with a yellow outline on an orthophoto, including 6-1 and 29+" width="900"><br>
+<sub>Simulated position in Taichung. Base map: National Land Surveying and Mapping Center (NLSC), Taiwan.</sub>
+</p>
+
+<p align="center">
+<img src="images/30-house-number-addresses.jpg" alt="Dialog titled Addresses here (2) that lists two full addresses" width="700"><br>
+<sub>Tapping 29+ lists both addresses at that position.</sub>
+</p>
+
 ## Use and configure map readouts
 
 The plugin can display coordinate rows for:
@@ -239,7 +279,9 @@ The plugin can display coordinate rows for:
 Each row uses the selected Taipower, TWD97, or TWD67 display unit. Tap a
 coordinate readout to copy the exact displayed string. Optional address rows
 show the nearest imported address, a direction arrow, and `~` / `~~`
-confidence markers.
+confidence markers. The address row updates when the map stops moving. If the
+county is not imported, or no address lies within 500 m, the row shows the
+county and district only.
 
 To change readouts and other plugin options, use either path:
 
@@ -248,7 +290,7 @@ To change readouts and other plugin options, use either path:
 
 Settings include the display unit, the **Show on-map readout** master switch,
 a MAP / ME / TGT group with separate coordinate and address switches, the
-confidence preset, Address candidate ordering, and plugin UI language. By
+house-number switch and color, confidence preset, Address candidate ordering, and plugin UI language. By
 default only the MAP coordinate row is shown; turn on the ME or TGT coordinate
 switch to add those rows. Address switches are independent of the coordinate
 switches, and turning off **Show on-map readout** hides every row. Changes
@@ -264,6 +306,8 @@ repaint the current readouts without requiring an ATAK restart.
 | Address returns several rows | Tap **Choose result** and compare county, district, road, and number. | The selected result resolves before ATAK confirmation. |
 | Address returns no match | Verify the imported county, then try **Structured fields** to make the administrative context explicit. | One result resolves or a relevant candidate list appears. |
 | Readout shows a coordinate but no address | Confirm the county dataset is active and enable the corresponding MAP/ME/TGT address row in settings. | An address appears when the point is inside installed coverage. |
+| No house numbers on the map | Turn on **Show house numbers on map**, import the county, and zoom in until the scale bar shows about 100 m or less. | House numbers appear on the map. |
+| Some house numbers are missing | Zoom in. Numbers that would overlap are left out. | More numbers appear. |
 | Taipower reports an invalid 100 m letter | Keep the first letter within A-H and the second within A-E. In guided mode, correct the visible two-letter group. | The validation message clears and the coordinate can resolve. |
 | Taipower shows `out of range` | Taipower covers the main island only. Use TWD97/TWD67 zone 119 where applicable. | The point is represented in a supported system. |
 | Import fails | Keep existing data in place, review the displayed error, then retry with enough free space and a supported bundle. | The county appears as active data. |
