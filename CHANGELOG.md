@@ -13,8 +13,9 @@ follows Semantic Versioning. Per-feature design records live under
   moves 2 m, hidden readouts skip coordinate conversion, and map-move events
   are merged into one refresh per frame.
 - On-map address lookups query only the county containing the point when
-  boundary data is installed. If that county has no dataset, the row shows no
-  address instead of one from a neighbouring county.
+  boundary data is installed. If that county has no dataset, or no house number
+  lies within 500 m, the row shows the county and district instead of an address
+  from a neighbouring county.
 
 ### Fixed
 

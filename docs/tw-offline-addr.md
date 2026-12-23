@@ -300,6 +300,10 @@ A row / its detail may show these fields:
 A: ① the county for that point isn't imported yet; ② that point's address
 switch is off in Settings. Confirm the matching county is imported first.
 
+**Q: The readout shows only a county and district, no road or house number.**
+A: ① that county's address data isn't imported; ② no house number lies within
+500 m of the point.
+
 **Q: The readout shows an address but no coordinate.**
 A: That point's coordinate switch is off (ME and TGT are off by default). Turn
 it on in the same Settings group as the address switch.

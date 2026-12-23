@@ -192,7 +192,7 @@ _TODO — capture during US2/US3 device acceptance walk (T044 / T057) and embed:
 - `readout-widget-ja.png` — Japanese labels.
 - `readout-widget-addr-loading.png` — feature 004 address row in `Loading…` state.
 - `readout-widget-addr-text.png` — feature 004 address row resolved (台中市西區美村路一段 600 號).
-- `readout-widget-addr-empty.png` — feature 004 address row "No address nearby" empty state (out-of-region pan or in-region unmapped).
+- `readout-widget-addr-empty.png` — feature 004 address row "No address nearby" empty state (point outside the installed boundary data). Inside the boundary, a missing house number shows county + district text instead.
 - `readout-widget-addr-per-row-gating.png` — only ME row enabled, MAP / TGT rows have no address line beneath them.
 
 ## Related artefacts

@@ -153,7 +153,28 @@ public final class DefaultAddressLookupServiceReverseTest {
             request(new Wgs84(23.71, 120.54, 1L, Wgs84.Source.MAP_CENTRE), 500d), session);
 
     assertThat(result.status()).isEqualTo(ReverseAddressResult.Status.NO_MATCH);
+    assertThat(result.localityText()).isEqualTo("雲林縣斗六市");
     verify(taichung, never()).nearestWithin(anyDouble(), anyDouble(), anyDouble());
+  }
+
+  @Test
+  public void reverseScopedByBoundaryCarriesLocalityFallbackWhenCountyHasNoNearbyHouseNumber() {
+    AddressDatabaseFacade taichung = mock(AddressDatabaseFacade.class);
+    when(taichung.nearestWithin(24.25, 121.15, 500d)).thenReturn(null);
+    CountyActiveDataset taichungDataset = dataset("台中市", taichung);
+    ActiveDatasetRegistry.ReadSession session = mock(ActiveDatasetRegistry.ReadSession.class);
+    when(session.datasets()).thenReturn(Collections.singletonMap("台中市", taichungDataset));
+
+    DefaultAddressLookupService.RegistryQueryEngine engine =
+        new DefaultAddressLookupService.RegistryQueryEngine(
+            new TaiwanAddressParser(), ignored -> LocalityResult.full("臺中市", "和平區"));
+    ReverseAddressResult result =
+        engine.reverse(
+            request(new Wgs84(24.25, 121.15, 1L, Wgs84.Source.MAP_CENTRE), 500d), session);
+
+    assertThat(result.status()).isEqualTo(ReverseAddressResult.Status.NO_MATCH);
+    assertThat(result.localityText()).isEqualTo("臺中市和平區");
+    verify(taichung).nearestWithin(24.25, 121.15, 500d);
   }
 
   @Test

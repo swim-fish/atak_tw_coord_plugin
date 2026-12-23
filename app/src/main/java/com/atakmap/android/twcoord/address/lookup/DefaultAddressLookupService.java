@@ -183,10 +183,15 @@ public final class DefaultAddressLookupService implements AddressLookupService {
       } catch (Throwable failure) {
         Log.w(TAG, "reverse locality resolution failed; falling back to fan-out", failure);
       }
+      String fallbackLocality = null;
       if (locality != null && locality.hasCounty()) {
+        fallbackLocality =
+            locality.district() == null
+                ? locality.county()
+                : locality.county() + locality.district();
         CountyActiveDataset scoped = datasetForCounty(session.datasets(), locality.county());
         if (scoped == null) {
-          return ReverseAddressResult.noMatch(request.identity(), query);
+          return ReverseAddressResult.noMatch(request.identity(), query, fallbackLocality);
         }
         AddressRecord record =
             scoped.facade().nearestWithin(query.latitudeDeg(), query.longitudeDeg(), bestDistance);
@@ -217,7 +222,7 @@ public final class DefaultAddressLookupService implements AddressLookupService {
         }
       }
       if (bestRecord == null || bestDataset == null) {
-        return ReverseAddressResult.noMatch(request.identity(), query);
+        return ReverseAddressResult.noMatch(request.identity(), query, fallbackLocality);
       }
       DatasetIdentity provenance = DatasetIdentity.from(bestDataset);
       String normalized = parser.normalize(bestRecord.displayName());

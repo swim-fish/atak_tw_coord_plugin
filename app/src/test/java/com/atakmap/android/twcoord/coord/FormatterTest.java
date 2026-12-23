@@ -122,6 +122,57 @@ public class FormatterTest {
     assertThat(clip).contains("out of range").contains("(22.285800, 114.158300)");
   }
 
+  @Test
+  public void concurrentFormattingAcrossThreads_isThreadSafeAndDeterministic() throws Exception {
+    Wgs84 fix =
+        new Wgs84(
+            GoldenVectors.TAIPEI_101.latDeg,
+            GoldenVectors.TAIPEI_101.lonDeg,
+            1L,
+            Wgs84.Source.MAP_CENTRE);
+    ConversionResult twd97 = conv.convert(fix, CoordinateUnit.TWD97);
+    ConversionResult twd67 = conv.convert(fix, CoordinateUnit.TWD67);
+    String expected97 =
+        formatter.format(Wgs84.Source.MAP_CENTRE, twd97, CoordinateUnit.TWD97, EN).value();
+    String expected67 =
+        formatter.format(Wgs84.Source.MAP_CENTRE, twd67, CoordinateUnit.TWD67, EN).value();
+
+    int threads = 8;
+    int iterations = 500;
+    java.util.concurrent.ExecutorService pool =
+        java.util.concurrent.Executors.newFixedThreadPool(threads);
+    java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+    java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
+    try {
+      for (int t = 0; t < threads; t++) {
+        futures.add(
+            pool.submit(
+                () -> {
+                  start.await();
+                  for (int i = 0; i < iterations; i++) {
+                    String actual97 =
+                        formatter
+                            .format(Wgs84.Source.MAP_CENTRE, twd97, CoordinateUnit.TWD97, EN)
+                            .value();
+                    String actual67 =
+                        formatter
+                            .format(Wgs84.Source.MAP_CENTRE, twd67, CoordinateUnit.TWD67, EN)
+                            .value();
+                    assertThat(actual97).isEqualTo(expected97);
+                    assertThat(actual67).isEqualTo(expected67);
+                  }
+                  return null;
+                }));
+      }
+      start.countDown();
+      for (java.util.concurrent.Future<?> f : futures) {
+        f.get(10, java.util.concurrent.TimeUnit.SECONDS);
+      }
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
   private static final class TestStrings implements Formatter.Strings {
     private final String labelMap, labelMe, labelTgt, tpc, twd97, twd67, oor, noFix, noPerm;
 

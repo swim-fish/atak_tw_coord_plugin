@@ -364,6 +364,32 @@ public final class AddressSubsystemTest {
   }
 
   @Test
+  public void sharedWorkerNoMatchWithLocalityFallback_displaysLocalityTextOnHud() {
+    AddressLookupService service = mock(AddressLookupService.class, RETURNS_DEEP_STUBS);
+    doAnswer(
+            invocation -> {
+              ReverseAddressRequest request = invocation.getArgument(0);
+              Consumer<ReverseAddressResult> callback = invocation.getArgument(1);
+              callback.accept(
+                  ReverseAddressResult.noMatch(request.identity(), request.queryPoint(), "雲林縣斗六市"));
+              return mock(LookupHandle.class);
+            })
+        .when(service)
+        .reverse(any(), any());
+    AddressSubsystem s = makeSubsystem();
+    s.setLookupService(service);
+    s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+
+    s.onCoord(AddressSubsystem.Row.MAP, 23.71, 120.54);
+    exec.advanceBy(DEBOUNCE);
+
+    AddressRowState state = lastEmissionFor(AddressSubsystem.Row.MAP);
+    assertThat(state.isText()).isTrue();
+    assertThat(((AddressRowState.Text) state).value()).isEqualTo("雲林縣斗六市");
+    s.close();
+  }
+
+  @Test
   public void onCoord_skipsRedundantLookupWhenDisplacementBelowThreshold() {
     when(facade.nearestWithin(anyDouble(), anyDouble(), anyDouble()))
         .thenReturn(new AddressRecord(24.15, 120.65, "台中市", "台中市"));
@@ -477,6 +503,96 @@ public final class AddressSubsystemTest {
 
     assertThat(calls.get()).isEqualTo(2);
     s.close();
+  }
+
+  @Test
+  public void onCoordAndClearRow_underConcurrentSharedLookupStress_staysConsistent()
+      throws Exception {
+    java.util.concurrent.ScheduledExecutorService realScheduler =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+    java.util.concurrent.ExecutorService lookupWorker =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+    java.util.concurrent.atomic.AtomicReference<Throwable> workerFailure =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    java.util.concurrent.atomic.AtomicReference<AddressRowState> latestState =
+        new java.util.concurrent.atomic.AtomicReference<>(AddressRowState.hidden());
+
+    AddressLookupService asyncService =
+        new AddressLookupService() {
+          @Override
+          public LookupHandle forward(
+              ForwardAddressRequest request, Consumer<ForwardAddressResult> callback) {
+            return new Handle();
+          }
+
+          @Override
+          public LookupHandle reverse(
+              ReverseAddressRequest request, Consumer<ReverseAddressResult> callback) {
+            Handle handle = new Handle();
+            lookupWorker.execute(
+                () -> {
+                  try {
+                    if (handle.isCancelled()) return;
+                    DatasetIdentity ds = new DatasetIdentity("臺中市", "115-07", 3, "sha", "fixture");
+                    AddressCandidate cand =
+                        new AddressCandidate(
+                            request.identity().requestId(),
+                            "臺中市西區台灣大道二段1號",
+                            "臺中市西區台灣大道二段1號",
+                            request.queryPoint(),
+                            AddressMatchKind.PARTIAL,
+                            5.0,
+                            "臺中市",
+                            ds);
+                    callback.accept(
+                        ReverseAddressResult.found(request.identity(), request.queryPoint(), cand));
+                  } catch (Throwable t) {
+                    workerFailure.compareAndSet(null, t);
+                  }
+                });
+            return handle;
+          }
+
+          @Override
+          public AddressAvailability availability() {
+            return new AddressAvailability(Collections.singleton("臺中市"), true, 1L, false);
+          }
+
+          @Override
+          public void addAvailabilityListener(AvailabilityListener listener) {}
+
+          @Override
+          public void removeAvailabilityListener(AvailabilityListener listener) {}
+
+          @Override
+          public void close() {}
+        };
+
+    AddressSubsystem s = new AddressSubsystem(importer, factory, realScheduler, 0L, Runnable::run);
+    s.setLookupService(asyncService);
+    s.addListener((row, state) -> latestState.set(state));
+    s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+
+    try {
+      for (int i = 0; i < 150; i++) {
+        s.onCoord(AddressSubsystem.Row.MAP, 24.10 + (i * 0.001), 120.60 + (i * 0.001));
+        if (i % 5 == 0) {
+          s.clearRow(AddressSubsystem.Row.MAP);
+        }
+      }
+      s.clearRow(AddressSubsystem.Row.MAP);
+      // Wait for any previously queued background tasks to drain.
+      java.util.concurrent.CountDownLatch drained = new java.util.concurrent.CountDownLatch(1);
+      realScheduler.execute(() -> lookupWorker.execute(drained::countDown));
+      assertThat(drained.await(5, TimeUnit.SECONDS)).isTrue();
+
+      assertThat(workerFailure.get()).isNull();
+      assertThat(latestState.get().isHidden()).isTrue();
+    } finally {
+      s.close();
+      lookupWorker.shutdownNow();
+      realScheduler.shutdownNow();
+    }
   }
 
   // ----------------------------------------------------------------------

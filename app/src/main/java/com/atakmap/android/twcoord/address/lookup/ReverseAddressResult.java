@@ -16,6 +16,7 @@ public final class ReverseAddressResult {
   private final Status status;
   private final Wgs84 queryPoint;
   private final AddressCandidate candidate;
+  private final String localityText;
   private final Throwable failure;
 
   private ReverseAddressResult(
@@ -23,32 +24,54 @@ public final class ReverseAddressResult {
       Status status,
       Wgs84 queryPoint,
       AddressCandidate candidate,
+      String localityText,
       Throwable failure) {
     this.identity = Objects.requireNonNull(identity, "identity");
     this.status = Objects.requireNonNull(status, "status");
     this.queryPoint = Objects.requireNonNull(queryPoint, "queryPoint");
     this.candidate = candidate;
+    this.localityText = localityText;
     this.failure = failure;
   }
 
   public static ReverseAddressResult noDataset(LookupIdentity identity, Wgs84 queryPoint) {
-    return new ReverseAddressResult(identity, Status.NO_DATASET, queryPoint, null, null);
+    return new ReverseAddressResult(identity, Status.NO_DATASET, queryPoint, null, null, null);
   }
 
   public static ReverseAddressResult noMatch(LookupIdentity identity, Wgs84 queryPoint) {
-    return new ReverseAddressResult(identity, Status.NO_MATCH, queryPoint, null, null);
+    return noMatch(identity, queryPoint, null);
+  }
+
+  /**
+   * No house-number record matched, with an optional best-effort county/district fallback resolved
+   * from the township boundary layer (Feature 006 FR-015).
+   */
+  public static ReverseAddressResult noMatch(
+      LookupIdentity identity, Wgs84 queryPoint, String localityText) {
+    String cleaned = localityText != null && !localityText.isEmpty() ? localityText : null;
+    return new ReverseAddressResult(identity, Status.NO_MATCH, queryPoint, null, cleaned, null);
   }
 
   public static ReverseAddressResult found(
       LookupIdentity identity, Wgs84 queryPoint, AddressCandidate candidate) {
     return new ReverseAddressResult(
-        identity, Status.FOUND, queryPoint, Objects.requireNonNull(candidate, "candidate"), null);
+        identity,
+        Status.FOUND,
+        queryPoint,
+        Objects.requireNonNull(candidate, "candidate"),
+        null,
+        null);
   }
 
   public static ReverseAddressResult failure(
       LookupIdentity identity, Wgs84 queryPoint, Throwable failure) {
     return new ReverseAddressResult(
-        identity, Status.FAILURE, queryPoint, null, Objects.requireNonNull(failure, "failure"));
+        identity,
+        Status.FAILURE,
+        queryPoint,
+        null,
+        null,
+        Objects.requireNonNull(failure, "failure"));
   }
 
   public LookupIdentity identity() {
@@ -65,6 +88,11 @@ public final class ReverseAddressResult {
 
   public AddressCandidate candidate() {
     return candidate;
+  }
+
+  /** Optional county/district fallback text for {@link Status#NO_MATCH}, or {@code null}. */
+  public String localityText() {
+    return localityText;
   }
 
   public Throwable failure() {

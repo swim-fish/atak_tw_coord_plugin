@@ -72,6 +72,37 @@ public final class TwCoordMapComponentTargetDismissTest {
     assertThatThrownBy(() -> dismissTarget(component)).isInstanceOf(ThreadDeath.class);
   }
 
+  @Test
+  public void targetClick_holdsWeakReferenceAndDismissOrDestroyClearsIt() throws Exception {
+    TwCoordMapComponent component = new TwCoordMapComponent();
+    com.atakmap.android.maps.MapEventDispatcher.MapEventDispatchListener clickListener =
+        (com.atakmap.android.maps.MapEventDispatcher.MapEventDispatchListener)
+            get(component, "targetClickListener");
+    com.atakmap.android.maps.PointMapItem item = mock(com.atakmap.android.maps.PointMapItem.class);
+    com.atakmap.android.maps.MapEvent event = mock(com.atakmap.android.maps.MapEvent.class);
+    org.mockito.Mockito.when(event.getItem()).thenReturn(item);
+
+    clickListener.onMapEvent(event);
+
+    Object held = get(component, "lastClickedTarget");
+    assertThat(held).isInstanceOf(java.lang.ref.WeakReference.class);
+    assertThat(((java.lang.ref.WeakReference<?>) held).get()).isSameAs(item);
+
+    dismissTarget(component);
+    assertThat(get(component, "lastClickedTarget")).isNull();
+
+    clickListener.onMapEvent(event);
+    assertThat(get(component, "lastClickedTarget")).isNotNull();
+    try (org.mockito.MockedStatic<com.atakmap.android.ipc.AtakBroadcast> broadcast =
+        org.mockito.Mockito.mockStatic(com.atakmap.android.ipc.AtakBroadcast.class)) {
+      broadcast
+          .when(com.atakmap.android.ipc.AtakBroadcast::getInstance)
+          .thenReturn(mock(com.atakmap.android.ipc.AtakBroadcast.class));
+      component.onDestroyImpl(null, null);
+    }
+    assertThat(get(component, "lastClickedTarget")).isNull();
+  }
+
   private static void dismissTarget(TwCoordMapComponent component) throws Exception {
     BroadcastReceiver receiver = (BroadcastReceiver) get(component, "targetDismissReceiver");
     receiver.onReceive(null, new Intent("com.atakmap.android.maps.HIDE_DETAILS"));

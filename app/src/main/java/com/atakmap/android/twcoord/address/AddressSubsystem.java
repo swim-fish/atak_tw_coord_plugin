@@ -437,7 +437,15 @@ public final class AddressSubsystem implements AutoCloseable {
 
   private AddressRowState mapReverseResultToState(
       ReverseAddressResult result, double queryLat, double queryLon) {
-    if (result == null || result.status() != ReverseAddressResult.Status.FOUND) {
+    if (result == null) {
+      return AddressRowState.emptyState();
+    }
+    if (result.status() == ReverseAddressResult.Status.NO_MATCH
+        && result.localityText() != null
+        && !result.localityText().isEmpty()) {
+      return AddressRowState.text(result.localityText());
+    }
+    if (result.status() != ReverseAddressResult.Status.FOUND) {
       return AddressRowState.emptyState();
     }
     AddressCandidate candidate = result.candidate();
