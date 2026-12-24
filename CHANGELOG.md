@@ -37,6 +37,9 @@ follows Semantic Versioning. Per-feature design records live under
 
 - Boundary lookups offshore no longer load every township polygon, and parsed
   polygons are kept in a small bounded cache.
+- Address rows now update about once a second while the position keeps moving,
+  for example when the map follows a moving target. Before, the address stayed
+  unchanged until the movement stopped.
 - Plugin teardown releases the settings context and the last tapped map item.
 - Changing the coordinate unit now recalculates the ME coordinate immediately.
 

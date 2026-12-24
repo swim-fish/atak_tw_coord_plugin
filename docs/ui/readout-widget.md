@@ -93,7 +93,12 @@ Per-row gating rules (`contracts/address-resolver.md § State derivation`):
 
 `AddressSubsystem` debounces inbound coordinate events at 250 ms per
 row so a pan/zoom burst does not fan out into one query per
-`MapEvent.MAP_SCROLL`. A coordinate less than 2 m from the row's last
+`MapEvent.MAP_SCROLL`. While coordinates keep arriving, a lookup starts at
+most 1 s after the first one still waiting, so the row keeps updating during
+continuous movement. Each row has at most one running lookup, which is kept
+when the position moves on, and one waiting coordinate, which is always the
+latest. A running lookup is dropped when the position jumps more than 500 m
+or it has not reported within 5 s. A coordinate less than 2 m from the row's last
 queried point is skipped, unless that lookup failed or the row, dataset, or
 confidence threshold changed. The debounce runs on a single-thread scheduled
 executor (`twcoord-address-row-debounce`) and the query on the lookup

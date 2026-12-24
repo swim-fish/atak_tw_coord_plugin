@@ -279,9 +279,10 @@ The plugin can display coordinate rows for:
 Each row uses the selected Taipower, TWD97, or TWD67 display unit. Tap a
 coordinate readout to copy the exact displayed string. Optional address rows
 show the nearest imported address, a direction arrow, and `~` / `~~`
-confidence markers. The address row updates when the map stops moving. If the
-county is not imported, or no address lies within 500 m, the row shows the
-county and district only.
+confidence markers. While the position keeps moving, the address row updates
+about once a second and can trail the coordinate slightly. If the county is not
+imported, or no address lies within 500 m, the row shows the county and district
+only.
 
 To change readouts and other plugin options, use either path:
 

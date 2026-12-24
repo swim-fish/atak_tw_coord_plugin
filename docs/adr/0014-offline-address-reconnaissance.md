@@ -141,6 +141,14 @@ The decisions mirror R1–R15 one-to-one — research.md is the working document
 
 **D9 — Two single-thread executors (import + lookup), 250 ms per-row debounce** (R9). Cancel-and-reschedule on the lookup side; one-shot on the import side.
 
+> **D9 amendment (2026-12-24, v1.7.0).** Cancel-and-reschedule alone starved the row: while the map followed a moving target, coordinates arrived faster than 250 ms, so the lookup never started, and one that did start was invalidated by the next coordinate. The 250 ms debounce stays, with three additions:
+>
+> - A lookup starts at most 1 s after the first coordinate still waiting.
+> - A running lookup is kept when the position moves on. Only the latest coordinate waits, and it is scheduled when the running lookup finishes, so a row never has more than one running and one waiting lookup.
+> - A running lookup is abandoned when the position jumps more than the 500 m lookup radius, or when it has not reported within 5 s, because the shared worker drops evicted requests without a callback.
+>
+> The cost is that an address shown during movement can trail the coordinate by about a second. A shorter debounce was rejected because it fixes neither cause.
+
 **D10 — Three-phase atomic activation: staging → validate → R*Tree → rename + ATOMIC_MOVE** (R10). A crash during phase 1 leaves the previous `active/` untouched; the rename window is microseconds on ext4.
 
 **D11 — Plugin-side `imported.manifest.txt` (key=value, UTF-8)** (R11). Five lines; carries plugin-view provenance distinct from the generator's in-DB `metadata` table.

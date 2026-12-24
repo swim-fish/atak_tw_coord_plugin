@@ -90,7 +90,8 @@ public final class AddressSubsystemTest {
   }
 
   private AddressSubsystem makeSubsystem(Consumer<Runnable> uiPoster) {
-    AddressSubsystem s = new AddressSubsystem(importer, factory, exec, DEBOUNCE, uiPoster);
+    AddressSubsystem s =
+        new AddressSubsystem(importer, factory, exec, DEBOUNCE, uiPoster, () -> exec.nowMs);
     s.addListener((row, state) -> emissions.add(new EmittedState(row, state)));
     return s;
   }
@@ -595,6 +596,140 @@ public final class AddressSubsystemTest {
     s.onCoord(AddressSubsystem.Row.MAP, 24.2, 120.7);
     exec.advanceBy(DEBOUNCE);
     assertThat(shared.lastRequest).isSameAs(newerRequest);
+    s.close();
+  }
+
+  // ----------------------------------------------------------------------
+  // Continuous movement (map tracking a moving target)
+  // ----------------------------------------------------------------------
+
+  /** One step of about 5.5 m, so every update passes the 2 m displacement gate. */
+  private static double trackLat(int step) {
+    return 24.0 + step * 0.00005;
+  }
+
+  @Test
+  public void continuousMovement_updatesAboutOncePerSecond() {
+    when(facade.nearestWithin(anyDouble(), anyDouble(), anyDouble()))
+        .thenAnswer(
+            i ->
+                new AddressRecord(
+                    i.getArgument(0), i.getArgument(1), "at " + i.getArgument(0), ""));
+    AddressSubsystem s = makeSubsystem();
+    s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+
+    int steps = 100; // 100 updates, 50 ms apart: five seconds without a pause
+    for (int i = 0; i < steps; i++) {
+      s.onCoord(AddressSubsystem.Row.MAP, trackLat(i), 120.65);
+      exec.advanceBy(50);
+    }
+
+    long texts = emissions.stream().filter(e -> e.state.isText()).count();
+    assertThat(texts).isBetween(4L, 5L);
+
+    // After the last update the row settles on the final position.
+    exec.advanceBy(DEBOUNCE);
+    verify(facade).nearestWithin(trackLat(steps - 1), 120.65, 500.0);
+    assertThat(exec.pendingCount()).isZero();
+    s.close();
+  }
+
+  @Test
+  public void movementDuringLookup_showsItsResultThenQueriesTheLatestCoord() {
+    AddressSubsystem s = makeSubsystem();
+    FakeLookupService shared = new FakeLookupService();
+    s.setLookupService(shared);
+    s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+    s.onCoord(AddressSubsystem.Row.MAP, trackLat(0), 120.65);
+    exec.advanceBy(DEBOUNCE);
+    ReverseAddressRequest first = shared.lastRequest;
+    LookupHandle firstHandle = shared.lastHandle;
+
+    s.onCoord(AddressSubsystem.Row.MAP, trackLat(1), 120.65);
+    s.onCoord(AddressSubsystem.Row.MAP, trackLat(2), 120.65);
+    exec.advanceBy(DEBOUNCE * 2);
+    assertThat(shared.lastRequest).as("only one lookup at a time").isSameAs(first);
+    assertThat(firstHandle.isCancelled()).isFalse();
+
+    shared.complete("first address");
+    assertThat(((AddressRowState.Text) lastEmissionFor(AddressSubsystem.Row.MAP)).value())
+        .contains("first address");
+
+    exec.advanceBy(DEBOUNCE);
+    assertThat(shared.lastRequest.queryPoint().latitudeDeg()).isEqualTo(trackLat(2));
+    shared.complete("second address");
+    assertThat(((AddressRowState.Text) lastEmissionFor(AddressSubsystem.Row.MAP)).value())
+        .contains("second address");
+    assertThat(exec.pendingCount()).isZero();
+    s.close();
+  }
+
+  @Test
+  public void disableOrDatasetChangeDuringMovement_dropsRunningAndWaitingLookups() {
+    AddressSubsystem s = makeSubsystem();
+    FakeLookupService shared = new FakeLookupService();
+    s.setLookupService(shared);
+    List<Runnable> resets = new ArrayList<>();
+    resets.add(() -> s.setRowEnabled(AddressSubsystem.Row.MAP, false));
+    resets.add(s::onActiveDatasetChanged);
+    for (Runnable reset : resets) {
+      s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+      s.onCoord(AddressSubsystem.Row.MAP, trackLat(0), 120.65);
+      exec.advanceBy(DEBOUNCE);
+      s.onCoord(AddressSubsystem.Row.MAP, trackLat(1), 120.65);
+      ReverseAddressRequest running = shared.lastRequest;
+
+      reset.run();
+      shared.complete("stale address");
+      exec.advanceBy(AddressSubsystem.STALLED_LOOKUP_MS);
+
+      assertThat(shared.lastHandle.isCancelled()).isTrue();
+      assertThat(shared.lastRequest).isSameAs(running);
+      assertThat(lastEmissionFor(AddressSubsystem.Row.MAP).isText()).isFalse();
+      assertThat(exec.pendingCount()).isZero();
+    }
+    s.close();
+  }
+
+  @Test
+  public void failureDuringMovement_stillQueriesTheWaitingCoord() {
+    AddressSubsystem s = makeSubsystem();
+    FakeLookupService shared = new FakeLookupService();
+    s.setLookupService(shared);
+    s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+    s.onCoord(AddressSubsystem.Row.MAP, trackLat(0), 120.65);
+    exec.advanceBy(DEBOUNCE);
+    s.onCoord(AddressSubsystem.Row.MAP, trackLat(1), 120.65);
+
+    shared.callback.accept(
+        ReverseAddressResult.failure(
+            shared.lastRequest.identity(),
+            shared.lastRequest.queryPoint(),
+            new IllegalStateException("x")));
+    exec.advanceBy(DEBOUNCE);
+
+    assertThat(shared.lastRequest.queryPoint().latitudeDeg()).isEqualTo(trackLat(1));
+    s.close();
+  }
+
+  /** The shared worker drops an evicted request without calling back. */
+  @Test
+  public void lookupThatNeverReports_doesNotBlockTheRow() {
+    AddressSubsystem s = makeSubsystem();
+    FakeLookupService shared = new FakeLookupService();
+    s.setLookupService(shared);
+    s.setRowEnabled(AddressSubsystem.Row.MAP, true);
+    s.onCoord(AddressSubsystem.Row.MAP, trackLat(0), 120.65);
+    exec.advanceBy(DEBOUNCE);
+    LookupHandle lost = shared.lastHandle;
+    s.onCoord(AddressSubsystem.Row.MAP, trackLat(1), 120.65);
+
+    exec.advanceBy(AddressSubsystem.STALLED_LOOKUP_MS);
+
+    assertThat(lost.isCancelled()).isTrue();
+    assertThat(shared.lastRequest.queryPoint().latitudeDeg()).isEqualTo(trackLat(1));
+    shared.complete("recovered");
+    assertThat(lastEmissionFor(AddressSubsystem.Row.MAP).isText()).isTrue();
     s.close();
   }
 

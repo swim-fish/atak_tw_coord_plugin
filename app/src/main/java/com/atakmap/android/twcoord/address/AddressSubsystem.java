@@ -21,6 +21,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /**
  * Lifecycle owner for the per-row address resolver. Per {@code contracts/address-resolver.md
@@ -28,8 +29,10 @@ import java.util.function.Consumer;
  *
  * <ul>
  *   <li>Holds a single-thread {@link ScheduledExecutorService} for lookup work.
- *   <li>Coalesces per-row coordinate updates via a per-row {@link ScheduledFuture}; cancel +
- *       re-schedule with {@code debounceMs} (default 250 ms).
+ *   <li>Coalesces per-row coordinate updates: a lookup starts {@code debounceMs} (default 250 ms)
+ *       after the last update, and at most {@link #MAX_WAIT_MS} after the first one still waiting,
+ *       so a row keeps updating while its position moves without a pause. Each row has at most one
+ *       running lookup and one waiting coordinate.
  *   <li>Maps {@link AddressLookupResult} → {@link AddressRowState} and fans out to registered
  *       listeners on the UI thread via the injected {@code uiPoster}.
  *   <li>Opens / closes the {@link AddressDatabaseFacade} via the {@link
@@ -57,9 +60,13 @@ public final class AddressSubsystem implements AutoCloseable {
   private final ScheduledExecutorService executor;
   private final long debounceMs;
   private final Consumer<Runnable> uiPoster;
+  private final LongSupplier clockMs;
 
   private final EnumMap<Row, Boolean> enabled = new EnumMap<>(Row.class);
-  private final EnumMap<Row, ScheduledFuture<?>> inflight = new EnumMap<>(Row.class);
+
+  /** Per-row scheduling state; every access holds {@link #sharedStateLock}. */
+  private final EnumMap<Row, RowSchedule> schedules = new EnumMap<>(Row.class);
+
   private final Object sharedStateLock = new Object();
   private final EnumMap<Row, LookupHandle> sharedInflight = new EnumMap<>(Row.class);
   private final EnumMap<Row, LookupIdentity> sharedIdentity = new EnumMap<>(Row.class);
@@ -111,6 +118,28 @@ public final class AddressSubsystem implements AutoCloseable {
    */
   static final double COORD_DEDUP_METERS = 2.0;
 
+  /** Longest time a coordinate waits for its lookup to start while newer ones keep arriving. */
+  static final long MAX_WAIT_MS = 1_000L;
+
+  /**
+   * A running lookup older than this is abandoned. The shared worker drops evicted requests without
+   * a callback, which would otherwise block the row for good.
+   */
+  static final long STALLED_LOOKUP_MS = 5_000L;
+
+  private static final class RowSchedule {
+    /** Latest coordinate without a lookup, or null. */
+    LastCoord waiting;
+
+    long waitingSinceMs;
+
+    /** Coordinate of the lookup in progress, or null. */
+    LastCoord running;
+
+    long runningSinceMs;
+    ScheduledFuture<?> timer;
+  }
+
   private static final class LastCoord {
     final double lat;
     final double lon;
@@ -149,16 +178,35 @@ public final class AddressSubsystem implements AutoCloseable {
       ScheduledExecutorService executor,
       long debounceMs,
       Consumer<Runnable> uiPoster) {
+    this(
+        importer,
+        facadeFactory,
+        executor,
+        debounceMs,
+        uiPoster,
+        () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
+  }
+
+  /** Test seam: also inject the monotonic millisecond clock behind the maximum wait. */
+  AddressSubsystem(
+      AddressBundleImporter importer,
+      AddressDatabaseFacade.Factory facadeFactory,
+      ScheduledExecutorService executor,
+      long debounceMs,
+      Consumer<Runnable> uiPoster,
+      LongSupplier clockMs) {
     this.importer = Objects.requireNonNull(importer, "importer");
     this.facadeFactory = Objects.requireNonNull(facadeFactory, "facadeFactory");
     this.executor = Objects.requireNonNull(executor, "executor");
     if (debounceMs < 0) throw new IllegalArgumentException("debounceMs must be >= 0");
     this.debounceMs = debounceMs;
     this.uiPoster = Objects.requireNonNull(uiPoster, "uiPoster");
+    this.clockMs = Objects.requireNonNull(clockMs, "clockMs");
 
     for (Row r : Row.values()) {
       enabled.put(r, false);
       rowGeneration.put(r, new AtomicLong());
+      schedules.put(r, new RowSchedule());
       lastState.put(r, AddressRowState.hidden());
     }
     openFacadeFromActive();
@@ -253,6 +301,7 @@ public final class AddressSubsystem implements AutoCloseable {
     }
 
     AddressRowState prev = lastState.get(row);
+    LastCoord coord = new LastCoord(lat, lon);
     synchronized (sharedStateLock) {
       LastCoord prevCoord = lastQueriedCoord.get(row);
       if (prevCoord != null
@@ -261,10 +310,8 @@ public final class AddressSubsystem implements AutoCloseable {
           && haversineMeters(prevCoord.lat, prevCoord.lon, lat, lon) < COORD_DEDUP_METERS) {
         return;
       }
-      lastQueriedCoord.put(row, new LastCoord(lat, lon));
+      lastQueriedCoord.put(row, coord);
     }
-
-    long generation = cancelInflight(row);
 
     // First lookup for this row after activation / re-enable → show Loading until the
     // background task fires. If a Text(...) or EmptyState is already shown, skip the
@@ -273,10 +320,19 @@ public final class AddressSubsystem implements AutoCloseable {
       emit(row, AddressRowState.loading());
     }
 
-    ScheduledFuture<?> f =
-        executor.schedule(
-            () -> runLookup(row, lat, lon, generation), debounceMs, TimeUnit.MILLISECONDS);
-    inflight.put(row, f);
+    synchronized (sharedStateLock) {
+      RowSchedule schedule = schedules.get(row);
+      // A lookup in progress is kept so its result can be shown while the position moves on, unless
+      // the position jumped out of the lookup radius and the result cannot apply any more.
+      if (schedule.running != null
+          && haversineMeters(schedule.running.lat, schedule.running.lon, lat, lon)
+              > LOOKUP_RADIUS_M) {
+        abandonRunning(row);
+      }
+      if (schedule.waiting == null) schedule.waitingSinceMs = clockMs.getAsLong();
+      schedule.waiting = coord;
+      if (schedule.running == null || schedule.timer == null) armTimer(row);
+    }
   }
 
   public void addListener(Listener l) {
@@ -347,8 +403,67 @@ public final class AddressSubsystem implements AutoCloseable {
   // Internal — worker thread
   // ----------------------------------------------------------------------
 
+  /**
+   * (Re)schedules the row's only timer. Idle row: start the waiting lookup after the debounce or at
+   * the maximum wait, whichever is first. Busy row: check for a stalled lookup. Caller holds {@link
+   * #sharedStateLock}.
+   */
+  private void armTimer(Row row) {
+    RowSchedule schedule = schedules.get(row);
+    long now = clockMs.getAsLong();
+    long delay =
+        schedule.running != null
+            ? schedule.runningSinceMs + STALLED_LOOKUP_MS - now
+            : Math.min(debounceMs, schedule.waitingSinceMs + MAX_WAIT_MS - now);
+    if (schedule.timer != null) schedule.timer.cancel(false);
+    long generation = rowGeneration.get(row).get();
+    schedule.timer =
+        executor.schedule(
+            () -> onTimer(row, generation), Math.max(0L, delay), TimeUnit.MILLISECONDS);
+  }
+
+  private void onTimer(Row row, long scheduledGeneration) {
+    LastCoord coord;
+    long generation;
+    synchronized (sharedStateLock) {
+      if (!isCurrent(row, scheduledGeneration)) return;
+      RowSchedule schedule = schedules.get(row);
+      schedule.timer = null;
+      if (schedule.waiting == null) return;
+      long now = clockMs.getAsLong();
+      if (schedule.running != null) {
+        if (now - schedule.runningSinceMs < STALLED_LOOKUP_MS) {
+          armTimer(row);
+          return;
+        }
+        Log.w(TAG, "abandoning stalled lookup for row " + row);
+        abandonRunning(row);
+      }
+      coord = schedule.waiting;
+      schedule.waiting = null;
+      schedule.running = coord;
+      schedule.runningSinceMs = now;
+      generation = rowGeneration.get(row).get();
+    }
+    runLookup(row, coord.lat, coord.lon, generation);
+  }
+
+  /** Marks the row's lookup as done and schedules the coordinate that arrived meanwhile, if any. */
+  private void finishLookup(Row row, long generation) {
+    synchronized (sharedStateLock) {
+      if (!isCurrent(row, generation)) return;
+      RowSchedule schedule = schedules.get(row);
+      schedule.running = null;
+      if (schedule.waiting != null) armTimer(row);
+    }
+  }
+
+  /** Lets a failed coordinate be retried, unless a newer one was accepted meanwhile. */
+  private void forgetFailedCoord(Row row) {
+    if (lastQueriedCoord.get(row) == schedules.get(row).running) lastQueriedCoord.remove(row);
+  }
+
   private void runLookup(Row row, double lat, double lon, long generation) {
-    if (!isCurrent(row, generation)) return;
     installStrictModeIfFirstRun();
     AddressLookupService shared = lookupService;
     if (shared != null) {
@@ -370,6 +485,7 @@ public final class AddressSubsystem implements AutoCloseable {
     }
     final AddressRowState toEmit = state;
     uiPoster.accept(() -> emitIfCurrent(row, generation, toEmit));
+    finishLookup(row, generation);
   }
 
   private void runSharedLookup(
@@ -409,22 +525,24 @@ public final class AddressSubsystem implements AutoCloseable {
                     sharedInflight.remove(row);
                     // A failed lookup must stay retryable from the same (stationary) coordinate.
                     if (result == null || result.status() == ReverseAddressResult.Status.FAILURE) {
-                      lastQueriedCoord.remove(row);
+                      forgetFailedCoord(row);
                     }
                   }
                 }
                 if (!matches) return;
                 AddressRowState state = mapReverseResultToState(result, lat, lon);
                 uiPoster.accept(() -> emitIfCurrent(row, generation, state));
+                finishLookup(row, generation);
               });
     } catch (RuntimeException failure) {
       synchronized (sharedStateLock) {
         if (identity.equals(sharedIdentity.get(row))) {
           sharedIdentity.remove(row);
-          lastQueriedCoord.remove(row);
+          forgetFailedCoord(row);
         }
       }
       uiPoster.accept(() -> emitIfCurrent(row, generation, AddressRowState.emptyState()));
+      finishLookup(row, generation);
       return;
     }
     boolean keep;
@@ -640,17 +758,28 @@ public final class AddressSubsystem implements AutoCloseable {
     return AddressRowState.emptyState();
   }
 
-  private long cancelInflight(Row row) {
-    long generation = rowGeneration.get(row).incrementAndGet();
-    ScheduledFuture<?> f = inflight.remove(row);
-    if (f != null) f.cancel(false);
-    LookupHandle handle;
+  /** Drops the row's waiting coordinate and running lookup; no earlier result is shown after it. */
+  private void cancelInflight(Row row) {
     synchronized (sharedStateLock) {
-      sharedIdentity.remove(row);
-      handle = sharedInflight.remove(row);
+      RowSchedule schedule = schedules.get(row);
+      schedule.waiting = null;
+      abandonRunning(row);
     }
+  }
+
+  /**
+   * Invalidates the running lookup and the armed timer but keeps the waiting coordinate. Caller
+   * holds {@link #sharedStateLock}.
+   */
+  private void abandonRunning(Row row) {
+    rowGeneration.get(row).incrementAndGet();
+    RowSchedule schedule = schedules.get(row);
+    schedule.running = null;
+    if (schedule.timer != null) schedule.timer.cancel(false);
+    schedule.timer = null;
+    sharedIdentity.remove(row);
+    LookupHandle handle = sharedInflight.remove(row);
     if (handle != null) handle.cancel();
-    return generation;
   }
 
   private void openFacadeFromActive() {

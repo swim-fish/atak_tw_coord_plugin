@@ -66,9 +66,13 @@ public final class AddressSubsystem implements AutoCloseable {
 - When `onCoord(row, lat, lon)` is called:
   1. If `setRowEnabled(row, false)` or there is no dataset → emit `Hidden` (resp. `NoDataset`
      handled the same way) and return.
-  2. Cancel any in-flight `ScheduledFuture<?>` for this row.
-  3. Schedule a new task `debounceMs` in the future: run `resolver.lookup(lat, lon)`, post the
-     result back via the UI handler, fan it out to listeners.
+  2. Replace the row's waiting coordinate with this one.
+  3. If no lookup is running for the row, (re)schedule it `debounceMs` in the future, but no
+     later than 1 s after the first coordinate still waiting. If one is running, keep it; the
+     waiting coordinate is scheduled when it finishes (ADR-0014 D9 amendment).
+  4. The task runs the lookup, posts the result back via the UI handler, and fans it out to
+     listeners. Disabling or clearing the row, or changing the dataset, drops both the running
+     lookup and the waiting coordinate.
 
 ### Per-row coalescing
 

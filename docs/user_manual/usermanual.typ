@@ -238,7 +238,7 @@ The address is the nearest one in the imported data. The map item is never moved
   [Some house numbers are missing], [Zoom in; numbers that would overlap are left out.],
   [A coordinate without an address], [Import the county, and turn on the address row in the settings.],
   [The readout shows a district only], [That county is not imported, or no address is within 500 m.],
-  [The address does not change while the map follows a moving target], [The address row updates when the map stops moving.],
+  [The address trails the coordinate while the map follows a moving target], [The address row updates about once a second during movement.],
   [Taipower shows *out of range*], [Taipower covers the main island only. Use TWD97 zone 119.],
   [An import fails], [Read the message, check the free storage and try again. The old data stays in use.],
 )
