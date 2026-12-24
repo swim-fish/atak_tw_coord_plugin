@@ -442,6 +442,27 @@ public final class BatchImportCoordinatorTest {
     assertThat(registry.snapshot()).isEmpty();
   }
 
+  @Test
+  public void uppercaseZipExtensionRecognizedUnderTurkishLocale() throws Exception {
+    java.util.Locale previous = java.util.Locale.getDefault();
+    try {
+      java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+      primary.county = "高雄市";
+      File zip = writeZip("TW-CENTRAL.ZIP", "places-kaohsiung.sqlite", junkBytes(64));
+
+      BatchImportReport report = runBatch(zip, "台中市");
+
+      // Must enter the ZIP extractor (not the bare-SQLite path) so the inner entry is classified
+      // and rejected as a county mismatch with its ZIP-entry path.
+      assertThat(report.entries()).hasSize(1);
+      BatchImportReport.Entry entry = report.entries().get(0);
+      assertThat(entry.filename()).isEqualTo("TW-CENTRAL.ZIP/places-kaohsiung.sqlite");
+      assertThat(entry.status()).isEqualTo(BatchImportReport.Status.SKIPPED_COUNTY_MISMATCH);
+    } finally {
+      java.util.Locale.setDefault(previous);
+    }
+  }
+
   // ----------------------------------------------------------------------
   // Helpers
   // ----------------------------------------------------------------------

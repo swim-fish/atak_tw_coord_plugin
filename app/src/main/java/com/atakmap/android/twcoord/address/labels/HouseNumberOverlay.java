@@ -13,7 +13,7 @@ final class HouseNumberOverlay extends AbstractLayer {
   volatile int edgeColor = HouseNumberEdgeColor.YELLOW.argb;
 
   /** What the last frame drew; the UI thread reads it to resolve taps. */
-  volatile LabelBoxes drawn = new LabelBoxes();
+  volatile LabelBoxes drawn = LabelBoxes.EMPTY;
 
   final float density;
 

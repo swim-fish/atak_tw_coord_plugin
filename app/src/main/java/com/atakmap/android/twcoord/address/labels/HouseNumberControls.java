@@ -91,8 +91,8 @@ public final class HouseNumberControls {
     try {
       change.run();
       refresh();
-    } catch (Throwable t) {
-      Log.w(TAG, "house-number control failed", t);
+    } catch (RuntimeException e) {
+      Log.w(TAG, "house-number control failed", e);
     }
   }
 }

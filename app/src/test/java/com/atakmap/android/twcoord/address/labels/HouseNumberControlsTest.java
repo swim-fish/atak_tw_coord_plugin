@@ -1,6 +1,10 @@
 package com.atakmap.android.twcoord.address.labels;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 import android.content.Context;
 import android.preference.PreferenceManager;
@@ -85,6 +89,27 @@ public final class HouseNumberControlsTest {
     assertThat(((Switch) page.findViewById(R.id.house_number_switch)).isChecked()).isTrue();
     assertOnlySelected(page.findViewById(R.id.house_number_swatches), HouseNumberEdgeColor.GREEN);
   }
+
+  @Test
+  public void clickBoundary_containsRuntimeExceptionAndPropagatesFatalError() {
+    Context context = RuntimeEnvironment.getApplication();
+    View freshPage = LayoutInflater.from(context).inflate(R.layout.offline_address_page, null);
+    PreferenceStore failingPrefs = mock(PreferenceStore.class);
+    org.mockito.Mockito.when(failingPrefs.getHouseNumberEdgeColor())
+        .thenReturn(HouseNumberEdgeColor.YELLOW);
+    new HouseNumberControls(freshPage, context, failingPrefs);
+    Switch toggle = freshPage.findViewById(R.id.house_number_switch);
+
+    doThrow(new IllegalStateException("ordinary failure"))
+        .when(failingPrefs)
+        .setHouseNumberLabelsEnabled(true);
+    assertThatCode(toggle::performClick).doesNotThrowAnyException();
+
+    doThrow(new TestVirtualMachineError()).when(failingPrefs).setHouseNumberLabelsEnabled(false);
+    assertThatThrownBy(toggle::performClick).isInstanceOf(TestVirtualMachineError.class);
+  }
+
+  private static final class TestVirtualMachineError extends VirtualMachineError {}
 
   private static void assertOnlySelected(ViewGroup swatches, HouseNumberEdgeColor expected) {
     for (HouseNumberEdgeColor color : HouseNumberEdgeColor.values()) {

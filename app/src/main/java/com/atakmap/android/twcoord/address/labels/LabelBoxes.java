@@ -9,6 +9,11 @@ import java.util.List;
  */
 final class LabelBoxes {
 
+  /**
+   * Shared empty instance reused on idle frames to avoid per-frame allocations on the GL thread.
+   */
+  static final LabelBoxes EMPTY = new LabelBoxes();
+
   private static final class Box {
     final HouseNumberLabelPlanner.Label label;
     final float left;
@@ -30,6 +35,7 @@ final class LabelBoxes {
   /** Reserves the box and returns true, or returns false when it overlaps an earlier one. */
   boolean place(
       HouseNumberLabelPlanner.Label label, float left, float bottom, float right, float top) {
+    if (this == EMPTY) throw new UnsupportedOperationException("EMPTY is immutable");
     for (Box box : boxes) {
       if (left < box.right && right > box.left && bottom < box.top && top > box.bottom) {
         return false;

@@ -40,6 +40,8 @@ final class GLHouseNumberOverlay extends GLAbstractLayer2 {
   /** Terrain height reads per frame, so a burst of terrain updates cannot stall the map. */
   private static final int MAX_ELEVATION_READS = 200;
 
+  private static final Item[] EMPTY_ITEMS = new Item[0];
+
   private static final float EDGE_DP = 1f;
   private static final float GAP_DP = 1f;
 
@@ -72,7 +74,7 @@ final class GLHouseNumberOverlay extends GLAbstractLayer2 {
   private final GeoPoint geo = GeoPoint.createMutable();
   private final PointD xyz = new PointD(0d, 0d, 0d);
   private List<HouseNumberLabelPlanner.Label> source;
-  private Item[] items = new Item[0];
+  private Item[] items = EMPTY_ITEMS;
   private GLRenderBatch2 batch;
   private GLText text;
 
@@ -85,9 +87,13 @@ final class GLHouseNumberOverlay extends GLAbstractLayer2 {
   protected void drawImpl(GLMapView view, int renderPass) {
     if ((renderPass & GLMapView.RENDER_PASS_SPRITES) == 0) return;
     loadItems();
-    LabelBoxes boxes = new LabelBoxes();
-    if (items.length > 0) drawItems(view, boxes);
-    overlay.drawn = boxes;
+    if (items.length > 0) {
+      LabelBoxes boxes = new LabelBoxes();
+      drawItems(view, boxes);
+      overlay.drawn = boxes;
+    } else {
+      overlay.drawn = LabelBoxes.EMPTY;
+    }
   }
 
   @Override
@@ -97,14 +103,21 @@ final class GLHouseNumberOverlay extends GLAbstractLayer2 {
       batch.dispose();
       batch = null;
     }
+    text = null;
     source = null;
-    items = new Item[0];
+    items = EMPTY_ITEMS;
+    overlay.drawn = LabelBoxes.EMPTY;
     super.release();
   }
 
   private void loadItems() {
     List<HouseNumberLabelPlanner.Label> current = overlay.labels;
     if (current == source) return;
+    if (current.isEmpty()) {
+      items = EMPTY_ITEMS;
+      source = current;
+      return;
+    }
     if (text == null) text = GLText.getInstance(MapView.getDefaultTextFormat());
     Item[] next = new Item[current.size()];
     for (int i = 0; i < next.length; i++) {

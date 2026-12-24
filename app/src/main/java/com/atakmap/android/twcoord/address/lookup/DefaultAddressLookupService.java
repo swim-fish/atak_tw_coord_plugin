@@ -438,6 +438,8 @@ public final class DefaultAddressLookupService implements AddressLookupService {
     synchronized (availabilityListeners) {
       availabilityListeners.clear();
     }
+    localityCache.clear();
+    postalCatalog = null;
     availability = currentAvailability(true);
     worker.interrupt();
   }

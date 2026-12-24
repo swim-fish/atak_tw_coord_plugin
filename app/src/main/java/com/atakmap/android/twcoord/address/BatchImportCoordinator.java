@@ -204,7 +204,7 @@ public final class BatchImportCoordinator implements AutoCloseable {
     File file = item.file;
     String name = file.getName();
     long startMs = System.currentTimeMillis();
-    if (name.toLowerCase().endsWith(".zip")) {
+    if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) {
       processZip(file, startMs, item.expectedCounty);
     } else {
       processBareSqlite(file, startMs, item.expectedCounty);

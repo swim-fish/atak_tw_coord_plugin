@@ -119,6 +119,8 @@ public class TwCoordMapComponent extends AbstractMapComponent {
 
   // Township boundary layer retained for county-scoped widget reverse lookup.
   private com.atakmap.android.twcoord.address.boundary.TownshipBoundaryFacade addressBoundaryFacade;
+  private volatile boolean destroyed;
+  private android.app.AlertDialog activeHouseNumberDialog;
 
   @android.annotation.SuppressLint("StaticFieldLeak")
   private static com.atakmap.android.twcoord.address.ActiveDatasetRegistry staticAddressRegistry;
@@ -251,17 +253,32 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         try {
           java.util.List<String> addresses = houseNumberLabels.addressesAt(point.x, point.y);
           if (addresses.isEmpty() || localisedPluginContext == null) return;
-          new android.app.AlertDialog.Builder(view.getContext())
-              .setTitle(
-                  localisedPluginContext.getString(
-                      R.string.house_number_addresses_title, addresses.size()))
-              .setItems(addresses.toArray(new String[0]), null)
-              .setPositiveButton(android.R.string.ok, null)
-              .show();
+          dismissHouseNumberDialog();
+          android.app.AlertDialog dialog =
+              new android.app.AlertDialog.Builder(view.getContext())
+                  .setTitle(
+                      localisedPluginContext.getString(
+                          R.string.house_number_addresses_title, addresses.size()))
+                  .setItems(addresses.toArray(new String[0]), null)
+                  .setPositiveButton(android.R.string.ok, null)
+                  .create();
+          activeHouseNumberDialog = dialog;
+          dialog.show();
         } catch (RuntimeException e) {
           android.util.Log.w("TwCoordMapComponent", "house-number tap failed", e);
         }
       };
+
+  private void dismissHouseNumberDialog() {
+    android.app.AlertDialog dialog = activeHouseNumberDialog;
+    activeHouseNumberDialog = null;
+    if (dialog == null) return;
+    try {
+      if (dialog.isShowing()) dialog.dismiss();
+    } catch (RuntimeException e) {
+      android.util.Log.w("TwCoordMapComponent", "house-number dialog dismiss failed", e);
+    }
+  }
 
   /**
    * Marker radial menus replace ATAK's active MAP_CLICK listener stack. Mirror the native selected
@@ -447,6 +464,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
 
   @Override
   public void onCreate(Context context, Intent intent, MapView view) {
+    this.destroyed = false;
     this.pluginContext = context;
     this.mapView = view;
     this.ui = new Handler(Looper.getMainLooper());
@@ -786,6 +804,7 @@ public class TwCoordMapComponent extends AbstractMapComponent {
    */
   private synchronized com.atakmap.android.twcoord.address.boundary.TownshipBoundaryFacade
       boundaryFacadeOrRemount() {
+    if (destroyed || addressFileSystem == null) return null;
     if (addressBoundaryFacade != null) return addressBoundaryFacade;
     try {
       java.io.File f = addressFileSystem.boundaryDbFile().toFile();
@@ -803,8 +822,21 @@ public class TwCoordMapComponent extends AbstractMapComponent {
     return addressBoundaryFacade;
   }
 
+  private synchronized void closeBoundaryFacade() {
+    if (addressBoundaryFacade == null) return;
+    try {
+      addressBoundaryFacade.close();
+    } catch (RuntimeException e) {
+      android.util.Log.w("TwCoordMapComponent", "close boundary facade threw", e);
+    } finally {
+      addressBoundaryFacade = null;
+    }
+  }
+
   @Override
   protected void onDestroyImpl(Context context, MapView view) {
+    destroyed = true;
+    dismissHouseNumberDialog();
     if (nativeEntryRegistrar != null) {
       try {
         nativeEntryRegistrar.stopNowOnUiThread();
@@ -835,14 +867,6 @@ public class TwCoordMapComponent extends AbstractMapComponent {
         // best-effort
       }
       addressReceiver = null;
-    }
-    if (addressBoundaryFacade != null) {
-      try {
-        addressBoundaryFacade.close();
-      } catch (Throwable t) {
-        android.util.Log.w("TwCoordMapComponent", "close boundary facade threw", t);
-      }
-      addressBoundaryFacade = null;
     }
     if (addressCoordinator != null) {
       try {
@@ -896,6 +920,9 @@ public class TwCoordMapComponent extends AbstractMapComponent {
       }
       houseNumberLabels = null;
     }
+    // Close the boundary facade only after every lookup worker has stopped so no in-flight lookup
+    // can remount an orphaned SQLite handle via boundaryFacadeOrRemount().
+    closeBoundaryFacade();
     // Registry close waits for leased reads and closes each surviving facade exactly once.
     if (addressRegistry != null) {
       try {

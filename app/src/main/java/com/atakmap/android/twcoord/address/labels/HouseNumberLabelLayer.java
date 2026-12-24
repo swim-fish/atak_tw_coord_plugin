@@ -61,7 +61,7 @@ public final class HouseNumberLabelLayer {
   // UI thread only.
   private boolean enabled;
   private boolean showing;
-  private boolean closed;
+  private volatile boolean closed;
   private ScheduledFuture<?> pending;
 
   // Written on the UI thread, read on the worker: the newest view when a load starts.
@@ -80,20 +80,32 @@ public final class HouseNumberLabelLayer {
   private final HouseNumberOverlay overlay;
 
   public HouseNumberLabelLayer(MapView mapView, ActiveDatasetRegistry registry) {
-    this.mapView = mapView;
-    this.registry = registry;
-    this.density = mapView.getResources().getDisplayMetrics().density;
-    this.worker =
+    this(
+        mapView,
+        registry,
         Executors.newSingleThreadScheduledExecutor(
             r -> {
               Thread t = new Thread(r, "twcoord-house-number-labels");
               t.setDaemon(true);
               return t;
-            });
+            }));
+  }
+
+  /** Package-private test seam accepting a deterministic scheduler. */
+  HouseNumberLabelLayer(
+      MapView mapView, ActiveDatasetRegistry registry, ScheduledExecutorService worker) {
+    this.mapView = mapView;
+    this.registry = registry;
+    this.density = mapView.getResources().getDisplayMetrics().density;
+    this.worker = worker;
     this.overlay = new HouseNumberOverlay(density);
     GLLayerFactory.register(GLHouseNumberOverlay.SPI);
     // Below markers, so house numbers never cover them.
     mapView.addLayer(MapView.RenderStack.VECTOR_OVERLAYS, overlay);
+  }
+
+  HouseNumberOverlay overlayForTest() {
+    return overlay;
   }
 
   public void setEnabled(boolean enabled) {
@@ -165,8 +177,12 @@ public final class HouseNumberLabelLayer {
   /** Must run before the dataset registry closes. */
   public void close() {
     if (closed) return;
-    hide();
     closed = true;
+    showing = false;
+    cancelPending();
+    loadedArea = null;
+    overlay.labels = Collections.emptyList();
+    overlay.drawn = LabelBoxes.EMPTY;
     worker.shutdown();
     mapView.removeLayer(MapView.RenderStack.VECTOR_OVERLAYS, overlay);
     GLLayerFactory.unregister(GLHouseNumberOverlay.SPI);
@@ -191,21 +207,28 @@ public final class HouseNumberLabelLayer {
   }
 
   private void requestRedraw() {
-    mapView.getGLSurface().getGLMapView().requestRefresh();
+    com.atakmap.map.opengl.GLMapSurface surface = mapView.getGLSurface();
+    if (surface == null) return;
+    com.atakmap.map.opengl.GLMapView glView = surface.getGLMapView();
+    if (glView != null) glView.requestRefresh();
   }
 
   private void removeAllLabels() {
+    if (closed) return;
     loadedArea = null;
     overlay.labels = Collections.emptyList();
+    overlay.drawn = LabelBoxes.EMPTY;
     requestRedraw();
   }
 
   private void loadWanted() {
     loadQueued = false;
+    if (closed) return;
     load(wantedArea);
   }
 
   private void load(LabelArea area) {
+    if (closed || area == null) return;
     try {
       long startNs = System.nanoTime();
       List<HouseNumberPoint> points = new ArrayList<>();
@@ -219,10 +242,12 @@ public final class HouseNumberLabelLayer {
               county.facade().houseNumbersIn(area.south, area.west, area.north, area.east, room));
         }
       }
+      if (closed) return;
       long queriedNs = System.nanoTime();
       List<HouseNumberLabelPlanner.Label> labels =
           HouseNumberLabelPlanner.plan(
               points, area.resolution, CELL_WIDTH_DP * density, CELL_HEIGHT_DP * density);
+      if (closed) return;
       overlay.labels = labels;
       requestRedraw();
       loadedArea = area;

@@ -25,6 +25,9 @@ public final class TownshipBoundaryFactory implements TownshipBoundaryFacade.Fac
   /** Probe SQL: compiles + runs against townships_rtree without returning rows. */
   private static final String RTREE_PROBE = "SELECT 1 FROM townships_rtree LIMIT 0";
 
+  /** Bound the boundary connection's native SQLite page cache (~1 MiB). */
+  private static final String PRAGMA_CACHE_SIZE = "PRAGMA cache_size = -1024";
+
   @Override
   public TownshipBoundaryFacade open(File townshipsDbFile) {
     if (townshipsDbFile == null || !townshipsDbFile.isFile()) return null;
@@ -33,6 +36,11 @@ public final class TownshipBoundaryFactory implements TownshipBoundaryFacade.Fac
     try {
       DatabaseIface db = Databases.openDatabase(townshipsDbFile.getAbsolutePath(), true);
       if (db != null && probeNative(db)) {
+        try (com.atakmap.database.CursorIface ignored = db.query(PRAGMA_CACHE_SIZE, null)) {
+          ignored.moveToNext();
+        } catch (RuntimeException ignored) {
+          // Best-effort memory cap; non-fatal if host SQLite wrapper rejects PRAGMA queries.
+        }
         return new AtakDatabasesTownshipBoundary(db);
       }
       if (db != null) {
@@ -61,6 +69,11 @@ public final class TownshipBoundaryFactory implements TownshipBoundaryFacade.Fac
           // nothing more to try
         }
         return null;
+      }
+      try (Cursor ignored = rdb.rawQuery(PRAGMA_CACHE_SIZE, null)) {
+        ignored.moveToNext();
+      } catch (RuntimeException ignored) {
+        // Best-effort native page-cache bound.
       }
       return new SqliteTownshipBoundaryFacade(
           new SqliteTownshipBoundaryFacade.CursorQuerier() {
